@@ -63,7 +63,7 @@ class RuleReader:
         if top < 3:
             # One weak hint ("plan") is not evidence of anything.
             return Vote(self.name, OTHER, 0.6 if top <= 1 else 0.4,
-                        ["no strong keywords"] if top == 0 else hits[best])
+                        ["no strong keywords"] if top == 0 else hits[best], {"ranked": []})
         margin = (top - second) / top
         conf = min(1.0, 0.45 + top / 20 + margin * 0.4)
         if margin < 0.5:
@@ -71,7 +71,8 @@ class RuleReader:
             # really unsure, however many keywords matched.
             conf = min(conf, 0.55)
         return Vote(self.name, best, round(conf, 2), hits[best][:6],
-                    {"score": top, "runner_up": ranked[1][0], "runner_score": second})
+                    {"score": top, "runner_up": ranked[1][0], "runner_score": second,
+                     "ranked": [(k, v) for k, v in ranked[:4] if v >= 3]})
 
 
 # ----------------------------------------------------------- stats reader
@@ -336,24 +337,27 @@ def verify(ans, text, kind):
 
     label = re.sub(r"[^A-Za-z0-9 &'\-]", " ", str(ans.get("label") or "")).strip()
     label = re.sub(r"\s+", " ", label)
-    words = [w for w in label.split() if len(w) >= 3]
     kind_hits = 0
+    vocab = set()
     if kind in _BY:
-        kind_hits = sum(1 for kw in _BY[kind].keywords
-                        if _norm(kw) and re.search(rf"(?<![a-z0-9]){re.escape(_norm(kw))}(?![a-z0-9])", low))
+        for kw in _BY[kind].keywords:
+            n = _norm(kw)
+            if n and re.search(rf"(?<![a-z0-9]){re.escape(n)}(?![a-z0-9])", low):
+                kind_hits += 1
+            vocab.update(w[:5] for w in n.split() if len(w) >= 2)
     out["kind_hits"] = kind_hits
+    out["grounded"] = kind_hits >= 1
+    words = [w for w in label.split() if len(w) >= 2]
     if 1 <= len(words) <= 6 and len(label) <= 40:
-        meaningful = [w for w in words if w.lower() not in _GENERIC]
-        in_text = any(w.lower()[:5] in low for w in meaningful)
-        # A prescription often says only "Rx": accept the label when the
-        # document clearly is that kind, even if the label's words are absent.
-        if in_text or kind_hits >= 2:
+        meaningful = [w.lower() for w in words if w.lower() not in _GENERIC and w.lower() not in ("and", "of", "for", "the")]
+        backed = [w for w in meaningful if w[:5] in low or w[:5] in vocab]
+        # Every meaningful word must be backed by the document or by what
+        # this kind of document is known to contain. "Vehicle RC" on a
+        # pollution certificate fails: nothing in it says RC.
+        if meaningful and len(backed) == len(meaningful):
             out["label"] = _title(label)
-            out["grounded"] = True
         else:
-            out["rejected"].append("label not found in text")
-    if kind_hits >= 2:
-        out["grounded"] = True
+            out["rejected"].append("label not supported by the text")
 
     sender = ans.get("sender")
     if sender and isinstance(sender, str):
@@ -408,6 +412,10 @@ def _title(label):
 
 
 def _clean_sender(s):
+    s = re.split(r",|\s[-\u2013|]\s|\d", s)[0]                    # drop addresses
+    s = re.sub(r"^(mr|mrs|ms|dr|shri|smt)\.?\s+", "", s.strip(), flags=re.I)
+    s = re.sub(r"\b(pvt\.?\s*ltd\.?|private limited|limited|ltd\.?|llp|inc\.?|co\.?)$", "", s.strip(), flags=re.I)
+    s = " ".join(s.split()[:4])
     s = re.sub(r"\b(pvt\.?\s*ltd\.?|private limited|limited|ltd\.?|llp|inc\.?)\b", "", s, flags=re.I)
     s = re.sub(r"[^\w&' .\-]", " ", s)
     s = re.sub(r"\s+", " ", s).strip(" .-,")
@@ -430,47 +438,52 @@ class Decision:
 def decide(votes) -> Decision:
     """File automatically only when the evidence agrees.
 
-    1. Rules and word statistics confidently name the same type: file it.
-       If the AI ran and disagrees, it vetoes (goes to Not sure).
-    2. They disagree and the AI sides with one of them: file it, if the
-       AI's answer is grounded in the text.
-    3. They don't recognise it (or are unsure): the AI may decide alone,
-       but only if its answer is grounded in the text.
+    The AI is a small model: good at reading names and details, unreliable
+    at overruling. So it mostly CHOOSES among the kinds the rules already
+    find plausible, and overrules them only with strong evidence (two or
+    more of that kind's own keywords in the text).
+
+    1. Rules and word statistics confidently agree: file it. The AI can
+       veto only with strong evidence for a different kind.
+    2. Otherwise the AI's kind is accepted if the rules or statistics found
+       it plausible, or the text strongly supports it.
+    3. No reader recognises anything: a plain document.
     4. Anything else: Not sure.
     """
     real = [v for v in votes if v.doc_type != "error"]
     rule = next(v for v in real if v.reader == RuleReader.name)
     stats = next(v for v in real if v.reader == StatsReader.name)
     ai = next((v for v in real if v.reader == LocalAIReader.name), None)
-    grounded = bool(ai and ai.extra.get("grounded"))
+    ai_kind = ai.doc_type if ai else None
+    ai_strong = bool(ai and ai.extra.get("kind_hits", 0) >= 2)
     ai_label = ai.extra.get("label") if ai else None
 
-    if rule.doc_type == stats.doc_type and rule.doc_type != OTHER \
-            and rule.confidence >= 0.6 and stats.confidence >= 0.35:
+    plausible = {k for k, _ in rule.extra.get("ranked", [])}
+    plausible.add(stats.doc_type)
+    if stats.extra.get("runner_p", 0) >= 0.2:
+        plausible.add(stats.extra.get("runner_up"))
+    plausible.discard(OTHER)
+
+    agree = rule.doc_type == stats.doc_type and rule.doc_type != OTHER \
+        and rule.confidence >= 0.6 and stats.confidence >= 0.35
+    if agree:
         kind = rule.doc_type
-        if ai and ai.doc_type != kind:
-            return Decision(kind, False, f"the AI thinks it is {_label(ai.doc_type)}", votes)
-        who = "all three readers" if ai else "both readers"
-        return Decision(kind, True, f"{who} agree: {_label(kind)}", votes)
+        if ai and ai_kind not in (kind, OTHER) and ai_strong:
+            return Decision(kind, False, f"the AI thinks it is {_label(ai_kind)}", votes)
+        if ai and ai_kind == kind:
+            return Decision(kind, True, f"all three readers agree: {_label(kind)}", votes)
+        return Decision(kind, True, f"both readers agree: {_label(kind)}", votes)
 
-    if ai and grounded and ai.doc_type != OTHER and ai.doc_type in (rule.doc_type, stats.doc_type):
-        sider = rule if ai.doc_type == rule.doc_type else stats
-        return Decision(ai.doc_type, True,
-                        f"the AI and {sider.reader.lower()} agree: {ai_label or _label(ai.doc_type)}", votes)
+    if ai and ai_kind != OTHER and (ai_kind in plausible or ai_strong):
+        why = "the rules also found it likely" if ai_kind in plausible else "the text clearly supports it"
+        return Decision(ai_kind, True,
+                        f"the AI read it as {ai_label or _label(ai_kind)}, and {why}", votes)
 
-    classic_unsure = rule.doc_type == OTHER or rule.confidence < 0.6 or \
-        rule.doc_type != stats.doc_type or stats.confidence < 0.35
-    rival_strong = rule.doc_type not in (OTHER, getattr(ai, "doc_type", None)) and rule.confidence >= 0.75
-    if ai and grounded and classic_unsure and not rival_strong:
-        if ai.doc_type == OTHER:
-            return Decision(OTHER, True, f"the AI read it as {ai_label or 'a general document'}", votes)
-        return Decision(ai.doc_type, True,
-                        f"the AI recognised it as {ai_label or _label(ai.doc_type)}, "
-                        "and the document confirms it", votes)
-
-    if rule.doc_type == stats.doc_type == OTHER:
-        if rule.confidence >= 0.6 and not (ai and ai.doc_type != OTHER):
-            return Decision(OTHER, True, "no reader found a known document type", votes)
+    if rule.doc_type == stats.doc_type == OTHER or (rule.doc_type == OTHER and rule.confidence >= 0.6):
+        if rule.confidence >= 0.6:
+            reason = f"the AI read it as {ai_label}" if ai_label and ai_kind == OTHER else \
+                "no reader found a known document type"
+            return Decision(OTHER, True, reason, votes)
         return Decision(OTHER, False, "readers were unsure what this is", votes)
     if rule.doc_type == stats.doc_type:
         return Decision(rule.doc_type, False, "readers agree, but not confidently", votes)

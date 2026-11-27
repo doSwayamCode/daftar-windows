@@ -118,11 +118,23 @@ def test_disagreement_is_not_sure():
     assert not decide([rule, stats]).sure
 
 
-def test_local_ai_can_veto():
+def test_local_ai_can_veto_only_with_strong_evidence():
     rule = Vote("Rules", "receipt", 0.9)
     stats = Vote("Word statistics", "receipt", 0.9)
-    ai = Vote("Local AI", "invoice", 0.8)
-    assert not decide([rule, stats, ai]).sure
+    weak = Vote("Local AI", "invoice", 0.8, extra={"kind_hits": 1})
+    strong = Vote("Local AI", "invoice", 0.8, extra={"kind_hits": 2})
+    assert decide([rule, stats, weak]).sure          # a small model's hunch is ignored
+    assert not decide([rule, stats, strong]).sure    # clear evidence for another kind stops it
+
+
+def test_ai_chooses_among_plausible_kinds():
+    rule = Vote("Rules", "event", 0.55, extra={"ranked": [("event", 6), ("hotel_booking", 4)]})
+    stats = Vote("Word statistics", "hotel_booking", 0.5)
+    ai = Vote("Local AI", "event", 0.8, extra={"kind_hits": 1})
+    d = decide([rule, stats, ai])
+    assert d.sure and d.doc_type == "event"
+    outsider = Vote("Local AI", "gst_invoice", 0.8, extra={"kind_hits": 0})
+    assert not decide([rule, stats, outsider]).sure
 
 
 def test_broken_local_ai_is_ignored():

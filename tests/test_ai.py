@@ -101,6 +101,17 @@ def test_verify_rejects_made_up_details():
     assert set(v["rejected"]) == {"sender not in text", "date not in text", "amount not in text"}
 
 
+def test_verify_rejects_label_with_unbacked_words():
+    puc = open(os.path.join(HERE, "unusual", "puc.txt"), encoding="utf-8").read()
+    assert verify({"label": "Vehicle RC"}, puc, "vehicle")["label"] is None
+    assert verify({"label": "PUC Certificate"}, puc, "vehicle")["label"] == "PUC Certificate"
+
+
+def test_verify_shortens_senders():
+    v = verify({"sender": "Apollo Clinic, Sector 18 Noida"}, TEXT, "medical")
+    assert v["sender"] == "Apollo Clinic"
+
+
 def test_verify_rejects_ungrounded_label():
     v = verify({"label": "Car Insurance Policy", "kind": "insurance", "sender": None,
                 "date": None, "amount": None}, TEXT, "insurance")
@@ -149,7 +160,7 @@ def test_made_up_details_never_reach_the_name(server, tmp_path):
     assert any("does not confirm" in w for w in it.why)
 
 
-def test_ai_disagreeing_with_confident_readers_means_not_sure(server, tmp_path):
+def test_weak_ai_disagreement_does_not_unsort_a_clear_bill(server, tmp_path):
     ANSWERS["scan0001.pdf"] = {"label": "Bank Statement", "kind": "bank_statement",
                                "sender": "Airtel", "date": None, "amount": None}
     from samples import make_samples   # noqa
@@ -157,7 +168,14 @@ def test_ai_disagreeing_with_confident_readers_means_not_sure(server, tmp_path):
     reader = LocalAIReader(server, timeout=10)
     it = Planner(dict(CFG, ai_mode="every"), ai_reader=reader).plan_file(
         os.path.join(root, "scan0001.pdf"), root)
-    assert it.status == "not_sure" and "AI thinks" in it.reason
+    assert it.status == "sure" and "Airtel Bill" in it.new_name
+
+
+def test_ai_cannot_call_a_menu_an_invoice(server, tmp_path):
+    ANSWERS["restaurant_menu.txt"] = {"label": "GST Invoice", "kind": "gst_invoice",
+                                      "sender": "Cafe Lota", "date": None, "amount": 320}
+    it, rel = _plan(server, tmp_path, "restaurant_menu.txt")
+    assert rel.startswith("Documents/") and "Invoice" not in rel, it.why
 
 
 def test_broken_ai_falls_back_to_the_readers(server, tmp_path):

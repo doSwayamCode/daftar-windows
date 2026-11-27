@@ -262,17 +262,21 @@ class Planner:
         when = F.find_date(text)
         a = ai.extra if ai else {}
         # The AI fills gaps, but only with details the document confirms.
-        if a.get("sender") and (not sender or (
-                a["sender"].lower().startswith(sender.value.lower())
-                and len(a["sender"]) > len(sender.value) and not det.sender)):
-            # Fill a missing sender, or complete a short one ("Apollo" -> "Apollo Clinic").
-            sender = F.Found(a["sender"], "the AI's reading, confirmed in the text")
+        ai_sender = a.get("sender")
+        if ai_sender and det.suffix and ai_sender.lower() in det.suffix.lower():
+            ai_sender = None                     # already in the name ("with Rajesh Gupta")
+        if ai_sender and (not sender or (
+                ai_sender.lower().startswith(sender.value.lower() + " ")
+                and len(ai_sender.split()) == len(sender.value.split()) + 1 and not det.sender)):
+            # Fill a missing sender, or complete a one-word short one
+            # ("Apollo" -> "Apollo Clinic"); never swap a sender the rules found.
+            sender = F.Found(ai_sender, "the AI's reading, confirmed in the text")
         if not when and a.get("date"):
             when = F.Found(a["date"], "the AI's reading, confirmed in the text")
         if not amount and a.get("amount") and t.uses_amount and not det.drop_amount:
             sym = "₹" if re.search(r"₹|\brs\b|inr|rupee", text, re.I) else "₹"
             amount = F.Found((a["amount"], sym), "the AI's reading, confirmed in the text")
-        ai_label = a.get("label") if t.key in OPEN_LABEL_KINDS else None
+        ai_label = a.get("label") if t.key in OPEN_LABEL_KINDS and ai and ai.doc_type == t.key else None
         if a.get("rejected"):
             item.why.append("Ignored AI details the document does not confirm: "
                             + ", ".join(a["rejected"]))

@@ -91,7 +91,8 @@ DOC_TYPES = [
         "marksheet": 3, "mark sheet": 3, "grade card": 3, "statement of marks": 3,
         "this is to certify": 3, "certificate": 2, "university": 2,
         "semester": 2, "cgpa": 3, "sgpa": 3, "roll no": 2, "enrolment": 1,
-        "examination": 2, "college": 1,
+        "examination": 2, "college": 1, "circular": 2, "notice board": 2,
+        "all students": 2, "principal": 1,
     }, uses_amount=False, by_financial_year=False),
     DocType("resume", "Resume", "Work", {
         "curriculum vitae": 3, "resume": 2, "work experience": 2,
@@ -114,6 +115,7 @@ DOC_TYPES = [
         "lab report": 3, "pathology": 3, "pathlabs": 3, "discharge summary": 3,
         "date of admission": 3, "vaccination": 3, "vaccine": 2, "clinic": 2,
         "hospital": 2, "dosage": 2, "tab.": 1, "opd": 2, "uhid": 3,
+        "doctor": 1, "report status": 2, "sample collected": 3,
     }, uses_amount=False, by_financial_year=False),
     DocType("work_letter", "Letter", "Work", {
         "offer letter": 3, "pleased to offer": 3, "appointment letter": 3,
