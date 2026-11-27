@@ -51,6 +51,11 @@ jobs:
           pyinstaller @common --console --name daftar-cli run_cli.py
           Get-ChildItem dist
 
+      - name: Get the AI engine (llama.cpp) to ship with the app
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: pwsh tools/get_llama.ps1
+
       - name: Try the built app on sample files
         env:
           DAFTAR_HOME: ${{ runner.temp }}\daftar-home
@@ -71,6 +76,31 @@ jobs:
           if (-not (Test-Path "$env:RUNNER_TEMP\demo\scan0001.pdf")) { throw "Undo did not restore files" }
           Write-Output "Built app sorted and un-sorted the sample folder correctly."
 
+      - name: Cache a small AI model for the packaged-app check
+        uses: actions/cache@v4
+        with:
+          path: models
+          key: model-qwen2.5-0.5b-v1
+
+      - name: The packaged app runs the built-in AI
+        env:
+          DAFTAR_HOME: ${{ runner.temp }}\daftar-home-ai
+          DAFTAR_MODELS: ${{ github.workspace }}\models
+          PYTHONIOENCODING: utf-8
+        run: |
+          New-Item -ItemType Directory app | Out-Null
+          Copy-Item dist\daftar-cli.exe app\
+          Copy-Item -Recurse llama app\llama
+          .\app\daftar-cli.exe ai download qwen2.5-0.5b
+          '{"ai_model": "qwen2.5-0.5b", "ai_mode": "every"}' | Out-File -Encoding utf8 "$env:DAFTAR_HOME\settings.json" -Force
+          New-Item -ItemType Directory "$env:RUNNER_TEMP\unusual" | Out-Null
+          Copy-Item tests\unusual\prescription.txt, tests\unusual\offer_letter.txt "$env:RUNNER_TEMP\unusual\"
+          (Get-Item "$env:RUNNER_TEMP\unusual\*").ForEach({ $_.LastWriteTime = (Get-Date).AddHours(-2) })
+          $out = .\app\daftar-cli.exe doctor | Out-String; Write-Output $out
+          if ($out -notmatch "built-in") { throw "The packaged app did not start its built-in AI" }
+          .\app\daftar-cli.exe preview "$env:RUNNER_TEMP\unusual"
+          Write-Output "Packaged app started llama-server and used the model."
+
       - name: The window opens and stays open
         env:
           DAFTAR_HOME: ${{ runner.temp }}\daftar-home-gui
@@ -85,6 +115,7 @@ jobs:
         run: |
           New-Item -ItemType Directory pkg | Out-Null
           Copy-Item dist\Daftar.exe, dist\daftar-cli.exe pkg\
+          Copy-Item -Recurse llama pkg\llama
           Copy-Item docs\READ-ME-FIRST.txt pkg\
           Compress-Archive -Path pkg\* -DestinationPath Daftar-windows.zip
 

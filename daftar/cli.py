@@ -57,6 +57,9 @@ def main(argv=None):
     w = sub.add_parser("why")
     w.add_argument("file")
     sub.add_parser("doctor")
+    ai = sub.add_parser("ai", help="the built-in AI: status or download")
+    ai.add_argument("action", choices=["status", "download"])
+    ai.add_argument("model", nargs="?", default=None)
     a = p.parse_args(argv)
 
     cfg = S.load()
@@ -67,6 +70,24 @@ def main(argv=None):
         _out(f"Local AI: {pl.ai_status}")
         _out(f"Settings and history: {S.app_dir()}")
         _out(f"Downloads folder: {S.downloads_folder()}")
+        return 0
+    if a.cmd == "ai":
+        from . import brain
+        key = a.model or cfg.get("ai_model") or brain.DEFAULT_MODEL
+        if a.action == "download":
+            last = [0]
+
+            def show(done, total):
+                pct = int(done * 100 / total) if total else 0
+                if pct >= last[0] + 5:
+                    last[0] = pct
+                    _out(f"  {pct}%  ({done / 1e6:,.0f} of {total / 1e6:,.0f} MB)")
+            _out(f"Downloading {brain.MODELS[key]['name']}\u2026")
+            _out(f"Saved to {brain.download(key, progress=show)}")
+            return 0
+        _out(f"Model: {brain.MODELS[key]['name']} ({'downloaded' if brain.model_ready(key) else 'not downloaded'})")
+        _out(f"Engine: {brain.server_binary() or 'missing'}")
+        _out(f"Models folder: {brain.models_dir()}")
         return 0
     if a.cmd == "undo":
         n, problems = history.undo()

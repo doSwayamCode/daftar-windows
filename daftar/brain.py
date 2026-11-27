@@ -209,10 +209,19 @@ _shared = None
 
 
 def shared(key=DEFAULT_MODEL):
-    """One Brain for the whole app."""
+    """One Brain for the whole app. Stopped automatically when Daftar exits."""
     global _shared
     if _shared is None or _shared.key != key:
         if _shared:
             _shared.stop()
         _shared = Brain(key)
     return _shared
+
+
+def _stop_shared():
+    if _shared is not None:
+        _shared.stop()
+
+
+import atexit   # noqa: E402
+atexit.register(_stop_shared)

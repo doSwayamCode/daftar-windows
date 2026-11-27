@@ -15,6 +15,7 @@ DEFAULTS = {
     "local_ai_url": None,         # e.g. "http://127.0.0.1:5273" for Foundry Local
     "local_ai_model": None,
     "auto_sort": False,
+    "ai_banner_hidden": False,
     "watch_folders": [],          # empty = the Downloads folder
 }
 

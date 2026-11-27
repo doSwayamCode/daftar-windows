@@ -90,6 +90,19 @@ class App:
                             "Nothing moves until you press Sort, and every move can be undone.",
                   style="Sub.TLabel").pack(anchor="w")
 
+        # Shown until the built-in AI is downloaded.
+        self.ai_banner = ttk.Frame(self.root, padding=(10, 8), relief="groove")
+        self.ai_text = tk.StringVar()
+        ttk.Label(self.ai_banner, textvariable=self.ai_text, wraplength=760,
+                  font=(FONT, 10)).pack(side="left", fill="x", expand=True)
+        self.ai_later = ttk.Button(self.ai_banner, text="Not now", command=self._hide_banner)
+        self.ai_later.pack(side="right")
+        self.ai_get = ttk.Button(self.ai_banner, text="Download", style="Big.TButton",
+                                 command=self.download_ai)
+        self.ai_get.pack(side="right", padx=6)
+        self.ai_bar = ttk.Progressbar(self.ai_banner, length=200, mode="determinate")
+        self._refresh_banner()
+
         row = ttk.Frame(self.root)
         row.pack(fill="x", pady=8, **pad)
         self.folder = tk.StringVar()
@@ -105,8 +118,7 @@ class App:
         self.status = tk.StringVar(value="Choose a folder and press Scan folder.")
         ttk.Label(prog, textvariable=self.status, style="Sub.TLabel").pack(anchor="w", pady=(2, 0))
 
-        panes = ttk.PanedWindow(self.root, orient="vertical")
-        panes.pack(fill="both", expand=True, pady=6, **pad)
+        panes = self._panes = ttk.PanedWindow(self.root, orient="vertical")
 
         tf = ttk.Frame(panes)
         cols = ("status", "now", "new", "where")
@@ -127,15 +139,19 @@ class App:
 
         wf = ttk.Frame(panes)
         ttk.Label(wf, text="Why this name?", style="Why.TLabel").pack(anchor="w")
-        self.why = tk.Text(wf, height=8, wrap="word", font=(FONT, 10), relief="flat",
+        self.why = tk.Text(wf, height=6, wrap="word", font=(FONT, 10), relief="flat",
                            background="#f6f6f8", padx=8, pady=6)
         self.why.pack(fill="both", expand=True)
         self.why.insert("1.0", "Select a file to see what Daftar read in it and how it chose the name.")
         self.why.configure(state="disabled")
         panes.add(wf, weight=1)
 
+        # Buttons are packed from the bottom first, so a small screen
+        # shrinks the file list, never hides Sort and Undo.
+        bottom = ttk.Frame(self.root)
+        bottom.pack(side="bottom", fill="x", pady=(6, 12), **pad)
         opts = ttk.Frame(self.root)
-        opts.pack(fill="x", **pad)
+        opts.pack(side="bottom", fill="x", **pad)
         self.move_unsure = tk.BooleanVar(value=True)
         ttk.Checkbutton(opts, text="Put ‘Not sure’ files in a _Not sure folder to check later",
                         variable=self.move_unsure, command=self._update_summary).pack(side="left")
@@ -143,14 +159,13 @@ class App:
         ttk.Checkbutton(opts, text="Auto-sort new downloads", variable=self.auto_var,
                         command=lambda: self.toggle_auto(self.auto_var.get())).pack(side="left", padx=18)
 
-        bottom = ttk.Frame(self.root)
-        bottom.pack(fill="x", pady=(6, 12), **pad)
         self.summary = tk.StringVar()
         ttk.Label(bottom, textvariable=self.summary, style="Sub.TLabel").pack(side="left")
         self.sort_btn = ttk.Button(bottom, text="Sort files", style="Big.TButton",
                                    command=self.apply, state="disabled")
         self.sort_btn.pack(side="right")
         ttk.Button(bottom, text="Undo last sort", command=self.undo).pack(side="right", padx=6)
+        self._panes.pack(fill="both", expand=True, pady=6, **pad)
 
     # ---------------------------------------------------------- scanning
 
@@ -181,6 +196,10 @@ class App:
         def work():
             try:
                 if self.planner is None:
+                    from . import brain
+                    if self.cfg.get("builtin_ai", True) and brain.shared(self._ai_key()).available() \
+                            and not brain.shared(self._ai_key()).running:
+                        self.q.put(("status", "Starting the built-in AI (takes a few seconds, once)\u2026"))
                     self.planner = Planner(self.cfg)
                 items = self.planner.plan_folder(
                     folder, progress=lambda i, n, name: self.q.put(("progress", i, n, name)))
@@ -205,6 +224,27 @@ class App:
                     self.scan_btn.configure(state="normal")
                     self.status.set(msg[1])
                     messagebox.showerror(APP_NAME, msg[1])
+                elif kind == "status":
+                    self.status.set(msg[1])
+                elif kind == "ai_progress":
+                    _, done, total = msg
+                    self.ai_bar.configure(maximum=max(total, 1), value=done)
+                    self.ai_text.set(f"Downloading the built-in AI\u2026 {done / 1e6:,.0f} of "
+                                     f"{total / 1e6:,.0f} MB. You can keep using Daftar.")
+                elif kind == "ai_done":
+                    self.ai_bar.pack_forget()
+                    if msg[1]:
+                        self.ai_text.set(f"Couldn't download the built-in AI: {msg[1]}. "
+                                         "Check your internet and try again.")
+                        self.ai_get.configure(state="normal", text="Try again")
+                        self.ai_later.pack(side="right")
+                    else:
+                        self.planner = None          # next scan starts the AI
+                        self.ai_banner.pack_forget()
+                        self.status.set("The built-in AI is ready. Scan a folder to use it.")
+                        messagebox.showinfo(APP_NAME, "The built-in AI is ready.\n\nFrom now on Daftar "
+                                            "also understands documents it has no rules for, and gives "
+                                            "them precise names. It runs on this PC only.")
                 elif kind == "auto":
                     done, folder = msg[1], msg[2]
                     names = ", ".join(i.new_name for i in done[:3]) + ("…" if len(done) > 3 else "")
@@ -225,7 +265,7 @@ class App:
             self.by_iid[iid] = it
         self._update_summary()
         ai = self.planner.ai_status if self.planner else "off"
-        self.status.set(f"Read {len(items)} file(s). OCR: {ocr.backend_name()}. Local AI: {ai}. "
+        self.status.set(f"Read {len(items)} file(s). OCR: {ocr.backend_name()}. AI: {ai}. "
                         "Nothing has moved yet.")
 
     def _row(self, it):
@@ -355,6 +395,54 @@ class App:
         if self.items:
             self.scan()
 
+    # -------------------------------------------------------- built-in AI
+
+    def _ai_key(self):
+        from . import brain
+        k = self.cfg.get("ai_model") or brain.DEFAULT_MODEL
+        return k if k in brain.MODELS else brain.DEFAULT_MODEL
+
+    def _refresh_banner(self):
+        from . import brain
+        key = self._ai_key()
+        if not self.cfg.get("builtin_ai", True) or brain.model_ready(key) or self.cfg.get("ai_banner_hidden"):
+            self.ai_banner.pack_forget()
+            return
+        if not brain.server_binary():
+            self.ai_banner.pack_forget()      # engine not bundled (e.g. running from source)
+            return
+        info = brain.MODELS[key]
+        self.ai_text.set(f"Make Daftar smarter: download the built-in AI ({info['size_mb']:,} MB, once). "
+                         "It reads prescriptions, offer letters, invitations and anything else the rules "
+                         "don't know, and names them precisely. It runs on this PC; your files never leave it.")
+        self.ai_banner.pack(fill="x", padx=14, pady=(8, 0), before=self._first_row())
+
+    def _first_row(self):
+        kids = [w for w in self.root.pack_slaves() if w is not self.ai_banner]
+        return kids[1] if len(kids) > 1 else None
+
+    def _hide_banner(self):
+        self.cfg["ai_banner_hidden"] = True
+        S.save(self.cfg)
+        self.ai_banner.pack_forget()
+        self.status.set("You can download the built-in AI any time from Tools > Settings.")
+
+    def download_ai(self):
+        from . import brain
+        key = self._ai_key()
+        self.ai_get.configure(state="disabled")
+        self.ai_later.pack_forget()
+        self.ai_bar.pack(side="right", padx=8)
+        self.ai_banner.pack(fill="x", padx=14, pady=(8, 0), before=self._first_row())
+
+        def work():
+            try:
+                brain.download(key, progress=lambda d, t: self.q.put(("ai_progress", d, t)))
+                self.q.put(("ai_done", None))
+            except Exception as e:
+                self.q.put(("ai_done", str(e) or type(e).__name__))
+        threading.Thread(target=work, daemon=True).start()
+
     # --------------------------------------------------------- auto-sort
 
     def toggle_auto(self, on):
@@ -423,6 +511,11 @@ class App:
     def quit(self):
         if self.watcher:
             self.watcher.stop()
+        try:
+            from . import brain
+            brain.shared(self._ai_key()).stop()
+        except Exception:
+            pass
         if self.tray is not None:
             try:
                 self.tray.stop()
@@ -474,7 +567,31 @@ class SettingsDialog:
         self.cur = tk.StringVar(value=cfg["currency_style"])
         ttk.Radiobutton(f, text="₹706", value="symbol", variable=self.cur).pack(anchor="w")
         ttk.Radiobutton(f, text="Rs 706", value="rs", variable=self.cur).pack(anchor="w")
-        section("Local AI (optional)")
+        section("Built-in AI")
+        from . import brain
+        self.builtin = tk.BooleanVar(value=cfg.get("builtin_ai", True))
+        ttk.Checkbutton(f, text="Use the built-in AI (runs on this PC, nothing is uploaded)",
+                        variable=self.builtin).pack(anchor="w")
+        self.mode = tk.StringVar(value=cfg.get("ai_mode", "smart"))
+        ttk.Radiobutton(f, text="Smart: ask the AI only where it helps (faster)",
+                        value="smart", variable=self.mode).pack(anchor="w", padx=18)
+        ttk.Radiobutton(f, text="Thorough: ask the AI about every document (slower, extra checking)",
+                        value="every", variable=self.mode).pack(anchor="w", padx=18)
+        mr = ttk.Frame(f)
+        mr.pack(anchor="w", fill="x", padx=18, pady=(2, 0))
+        ttk.Label(mr, text="Model:").pack(side="left")
+        self.model_names = {v["name"]: k for k, v in brain.MODELS.items()}
+        current = brain.MODELS.get(cfg.get("ai_model"), brain.MODELS[brain.DEFAULT_MODEL])["name"]
+        self.model = tk.StringVar(value=current)
+        ttk.Combobox(mr, textvariable=self.model, values=list(self.model_names), state="readonly",
+                     width=36).pack(side="left", padx=6)
+        key = self.model_names[current]
+        state_text = "downloaded" if brain.model_ready(key) else "not downloaded yet"
+        if not brain.server_binary():
+            state_text = "AI engine missing from the app folder"
+        ttk.Label(mr, text=f"({state_text})", style="Sub.TLabel").pack(side="left")
+
+        section("Your own local AI (optional)")
         self.ai = tk.BooleanVar(value=cfg["local_ai"])
         ttk.Checkbutton(f, text="Ask a local AI as a third reader, if one is running on this PC "
                                 "(Ollama or Foundry Local)", variable=self.ai).pack(anchor="w")
@@ -503,7 +620,9 @@ class SettingsDialog:
         c = self.app.cfg
         c.update(rename=self.rename.get(), date_position=self.datepos.get(),
                  currency_style=self.cur.get(), local_ai=self.ai.get(),
-                 local_ai_url=self.ai_url.get().strip() or None)
+                 local_ai_url=self.ai_url.get().strip() or None,
+                 builtin_ai=self.builtin.get(), ai_mode=self.mode.get(),
+                 ai_model=self.model_names[self.model.get()], ai_banner_hidden=False)
         S.save(c)
         try:
             winshell.set_context_menu(self.menu.get())
@@ -512,6 +631,7 @@ class SettingsDialog:
             messagebox.showwarning(APP_NAME, f"Some Windows settings could not be changed: {e}")
         self.app.planner = None       # use the new settings on the next scan
         self.w.destroy()
+        self.app._refresh_banner()
 
 
 class HistoryDialog:
