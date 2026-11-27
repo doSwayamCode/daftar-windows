@@ -240,7 +240,8 @@ KNOWN_SENDERS = [
     "Samsung", "LG", "Sony", "Whirlpool", "Voltas", "Philips", "Bosch", "Godrej",
     "Havells", "HP", "Dell", "Lenovo", "Asus", "Acer", "Xiaomi", "OnePlus",
     "Realme", "Vivo", "Oppo", "boAt", "Titan", "Vijay Sales", "BookMyShow",
-    "Paytm Insider", "District", "cult.fit", "Apollo", "Practo", "1mg", "PharmEasy",
+    "Paytm Insider", "District", "cult.fit", "Apollo Clinic", "Apollo Hospitals",
+    "Apollo Pharmacy", "Apollo", "Practo", "1mg", "PharmEasy",
     "Dr Lal PathLabs", "Metropolis", "Thyrocare", "VFS Global", "BLS International",
 ]
 _SENDER_RX = [(s, re.compile(rf"(?<![A-Za-z]){re.escape(s)}(?![A-Za-z])", re.I))

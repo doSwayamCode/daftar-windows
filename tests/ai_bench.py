@@ -70,11 +70,17 @@ def copy_set(src, dst):
     return dst
 
 
+RAW = {}
+
+
 def plan(folder, reader, mode):
     cfg = dict(CFG, ai_mode=mode)
     p = Planner(cfg, ai_reader=reader) if reader else Planner(cfg, use_ai=False)
     t0 = time.time()
     items = p.plan_folder(folder)
+    for i in items:
+        if i.ai_answer:
+            RAW[i.name] = i.ai_answer
     return {i.name: os.path.relpath(i.dst, folder).replace(os.sep, "/") for i in items if i.dst}, \
         time.time() - t0
 
@@ -99,6 +105,7 @@ def main():
     # A fresh, empty memory for each run so every answer is a real model call.
     reader.cache = None
     smart, smart_s = plan(unusual, reader, "smart")
+    raw = RAW.copy()
 
     rows, tot = [], {"base": [0, 0, 0], "ai": [0, 0, 0]}
     for name, exp in EXPECT.items():
@@ -125,9 +132,11 @@ def main():
            "| | Right folder | Precise name | Sender in name |", "|---|---|---|---|",
            f"| Rules only | {tot['base'][0]}/{n} | {tot['base'][1]}/{n} | {tot['base'][2]}/{n} |",
            f"| With AI | **{tot['ai'][0]}/{n}** | **{tot['ai'][1]}/{n}** | **{tot['ai'][2]}/{n}** |", "",
-           "| File | Rules only | With AI | ok? |", "|---|---|---|---|"]
+           "| File | Rules only | With AI | ok? | AI said (before checks) |", "|---|---|---|---|---|"]
     for name, b_rel, a_rel, ok in rows:
-        out.append(f"| {name} | {b_rel} | {a_rel} | {'✓' if all(ok) else '✗ ' + ','.join(x for x, o in zip(('folder', 'name', 'sender'), ok) if not o)} |")
+        r = raw.get(name, {})
+        said = f"{r.get('kind')} / {r.get('label')} / {r.get('sender')} / {r.get('date')}" if r else "not asked"
+        out.append(f"| {name} | {b_rel} | {a_rel} | {'✓' if all(ok) else '✗ ' + ','.join(x for x, o in zip(('folder', 'name', 'sender'), ok) if not o)} | {said} |")
     out += ["", f"Known documents changed by the AI: {len(changed)} of {len(kb)}"]
     for name, before, after in changed:
         out.append(f"- {name}: `{before}` → `{after}`")

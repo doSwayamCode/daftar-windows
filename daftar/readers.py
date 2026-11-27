@@ -146,23 +146,23 @@ KIND_HELP = {
     "credit_card": "credit card statement",
     "bank_statement": "bank account statement",
     "salary_slip": "salary slip or payslip",
-    "tax": "income tax papers: Form 16, ITR, 26AS, tax challan",
+    "tax": "income tax papers: Form 16, ITR, 26AS, tax challan (not property tax)",
     "insurance": "insurance policy or premium notice",
     "travel_ticket": "train, flight or bus ticket, boarding pass",
     "hotel_booking": "hotel or homestay booking",
     "rent_agreement": "rent, lease or licence agreement",
-    "education": "marksheet, certificate, admit card, college or school notice, fee receipt",
+    "education": "marksheet, certificate, admit card, college or school notice or circular, fee receipt",
     "resume": "resume or CV",
     "id_document": "Aadhaar, PAN, passport, driving licence, voter ID",
     "medical": "prescription, lab or test report, hospital papers, vaccination",
-    "work_letter": "offer, appointment, experience or relieving letter",
+    "work_letter": "offer, appointment, experience, internship completion or relieving letter from an employer",
     "investment": "mutual fund, demat or shares statement",
     "loan": "loan sanction letter, EMI or loan statement",
     "government": "visa or passport appointment, government certificate or application",
     "vehicle": "vehicle RC, PUC certificate, FASTag, vehicle papers",
     "warranty": "warranty card or product manual",
     "event": "invitation, or a ticket for a concert, movie or event",
-    "property": "property tax, society maintenance, sale deed",
+    "property": "property tax receipt, society maintenance, sale deed",
     "other": "anything else",
 }
 
@@ -172,7 +172,7 @@ Kinds:
 {kinds}
 
 Reply with JSON:
-- "label": 2 to 4 English words in Title Case naming exactly what this document is, like "Blood Test Report", "Internship Offer Letter", "Concert Ticket", "College Notice". No person names, dates or amounts.
+- "label": the document's own title if it has one, shortened to 2 to 4 English words in Title Case (for example "Pollution Under Control Certificate" becomes "PUC Certificate"). If it has no title, 2 to 4 words naming exactly what it is, like "Blood Test Report", "Internship Offer Letter", "Concert Ticket". No person names, dates or amounts.
 - "kind": the best kind from the list.
 - "sender": the company, institution or office that issued it, copied exactly as written, or null.
 - "date": the document's own date (issue, bill, appointment or event date) as YYYY-MM-DD, or null. Never a date of birth.
@@ -195,7 +195,7 @@ AI_SCHEMA = {
     },
     "required": ["label", "kind", "sender", "date", "amount"],
 }
-PROMPT_VERSION = 2
+PROMPT_VERSION = 3
 MAX_CHARS = 1800   # the top of a document carries what matters; keeps it fast
 
 
@@ -468,7 +468,7 @@ def decide(votes) -> Decision:
         and rule.confidence >= 0.6 and stats.confidence >= 0.35
     if agree:
         kind = rule.doc_type
-        if ai and ai_kind not in (kind, OTHER) and ai_strong:
+        if ai and ai_kind not in (kind, OTHER) and ai_strong and not _compatible(kind, ai_kind):
             return Decision(kind, False, f"the AI thinks it is {_label(ai_kind)}", votes)
         if ai and ai_kind == kind:
             return Decision(kind, True, f"all three readers agree: {_label(kind)}", votes)
@@ -490,6 +490,17 @@ def decide(votes) -> Decision:
     guess = rule if rule.confidence >= stats.confidence else stats
     return Decision(guess.doc_type, False,
                     f"readers disagree ({_label(rule.doc_type)} vs {_label(stats.doc_type)})", votes)
+
+
+# Kinds a small model may reasonably mix up without being wrong about
+# where the file belongs: never treated as a disagreement.
+_FAMILIES = [{"gst_invoice", "invoice", "receipt"}, {"bank_statement", "credit_card"},
+             {"travel_ticket", "hotel_booking"}, {"education", "work_letter"},
+             {"utility_bill", "invoice"}]
+
+
+def _compatible(a, b):
+    return any(a in f and b in f for f in _FAMILIES)
 
 
 def _label(key):

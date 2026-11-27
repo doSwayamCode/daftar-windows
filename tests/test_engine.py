@@ -121,8 +121,8 @@ def test_disagreement_is_not_sure():
 def test_local_ai_can_veto_only_with_strong_evidence():
     rule = Vote("Rules", "receipt", 0.9)
     stats = Vote("Word statistics", "receipt", 0.9)
-    weak = Vote("Local AI", "invoice", 0.8, extra={"kind_hits": 1})
-    strong = Vote("Local AI", "invoice", 0.8, extra={"kind_hits": 2})
+    weak = Vote("Local AI", "travel_ticket", 0.8, extra={"kind_hits": 1})
+    strong = Vote("Local AI", "travel_ticket", 0.8, extra={"kind_hits": 2})
     assert decide([rule, stats, weak]).sure          # a small model's hunch is ignored
     assert not decide([rule, stats, strong]).sure    # clear evidence for another kind stops it
 
@@ -306,3 +306,10 @@ def test_unseen_documents(tmp_path, name, want):
         assert it.status == "sure" and it.new_name == name and "Documents" in it.dst, it.why
     else:
         assert _rel(it, str(tmp_path)) == want, it.why
+
+
+def test_related_kinds_are_not_a_disagreement():
+    rule = Vote("Rules", "gst_invoice", 0.9)
+    stats = Vote("Word statistics", "gst_invoice", 0.9)
+    ai = Vote("Local AI", "invoice", 0.8, extra={"kind_hits": 3})
+    assert decide([rule, stats, ai]).sure

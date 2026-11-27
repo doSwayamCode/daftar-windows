@@ -36,6 +36,7 @@ class PlanItem:
     doc_type: str = ""
     proposed_name: str = ""     # for not-sure files: the name it would get
     text: str = ""              # kept so a correction can teach the reader
+    ai_answer: dict = None      # what the AI said, before checking
 
     @property
     def name(self):
@@ -185,6 +186,7 @@ class Planner:
         decision = decide(votes)
         if self.ai and self._needs_ai(decision, ex.text):
             votes.append(self.ai.read(ex.text, item.name))
+            item.ai_answer = dict(votes[-1].extra.get("raw") or {}, kind=votes[-1].doc_type)
             decision = decide(votes)
         elif not self.ai:
             item.why.append(f"AI: {self.ai_status}; using the two built-in readers")
@@ -235,7 +237,9 @@ class Planner:
         if not ai or not ai.extra.get("label") or self.s.get("rename", "all") == "none":
             return None
         stem = os.path.splitext(item.name)[0]
-        if self.s.get("rename", "all") == "unclear" and not is_unclear(stem):
+        # A plain document keeps a name the person chose ("notes.txt");
+        # only meaningless names (scan0001, Document(3)) are replaced.
+        if not is_unclear(stem):
             return None
         a = ai.extra
         when = a.get("date") or (F.find_date(text).value if F.find_date(text) else None)
@@ -263,20 +267,19 @@ class Planner:
         a = ai.extra if ai else {}
         # The AI fills gaps, but only with details the document confirms.
         ai_sender = a.get("sender")
-        if ai_sender and det.suffix and ai_sender.lower() in det.suffix.lower():
-            ai_sender = None                     # already in the name ("with Rajesh Gupta")
-        if ai_sender and (not sender or (
-                ai_sender.lower().startswith(sender.value.lower() + " ")
-                and len(ai_sender.split()) == len(sender.value.split()) + 1 and not det.sender)):
-            # Fill a missing sender, or complete a one-word short one
-            # ("Apollo" -> "Apollo Clinic"); never swap a sender the rules found.
+        if t.key in ("rent_agreement", "resume", "id_document") or det.suffix:
+            ai_sender = None          # no issuer to name, or already in the name
+        if ai_sender and not sender:
+            # The AI only fills a missing sender; it never replaces one the
+            # rules found ("BSES Rajdhani" stays "BSES Rajdhani").
             sender = F.Found(ai_sender, "the AI's reading, confirmed in the text")
         if not when and a.get("date"):
             when = F.Found(a["date"], "the AI's reading, confirmed in the text")
         if not amount and a.get("amount") and t.uses_amount and not det.drop_amount:
             sym = "₹" if re.search(r"₹|\brs\b|inr|rupee", text, re.I) else "₹"
             amount = F.Found((a["amount"], sym), "the AI's reading, confirmed in the text")
-        ai_label = a.get("label") if t.key in OPEN_LABEL_KINDS and ai and ai.doc_type == t.key else None
+        ai_label = a.get("label") if t.key in OPEN_LABEL_KINDS and ai \
+            and ai.doc_type in (t.key, OTHER) else None
         if a.get("rejected"):
             item.why.append("Ignored AI details the document does not confirm: "
                             + ", ".join(a["rejected"]))
