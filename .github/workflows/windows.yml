@@ -2,11 +2,9 @@ name: Windows build
 
 # Runs on a real Windows computer provided free by GitHub:
 # tests everything, builds Daftar.exe, tries the built app, and uploads it.
+# Runs only when started by hand: GitHub > Actions > "Windows build" > Run workflow.
+# To publish a release, first create a tag like v0.2.0, then run it on that tag.
 on:
-  push:
-    branches: [main]
-    tags: ["v*"]
-  pull_request:
   workflow_dispatch:
 
 permissions:

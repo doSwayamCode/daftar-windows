@@ -2,11 +2,8 @@ name: Built-in AI benchmark
 
 # Runs three small AI models on a real Windows machine and scores them on
 # accuracy and speed, so the default model is chosen on evidence.
+# Runs only when started by hand: GitHub > Actions > "Built-in AI benchmark" > Run workflow.
 on:
-  push:
-    branches: [main]
-    paths: ["daftar/readers.py", "daftar/planner.py", "daftar/brain.py", "tests/ai_bench.py",
-            "tests/unusual/**", ".github/workflows/ai-bench.yml"]
   workflow_dispatch:
 
 jobs:

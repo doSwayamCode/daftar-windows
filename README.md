@@ -15,7 +15,7 @@ Daftar reads what is inside each file and gives it a name a person would write, 
 
 Nothing leaves the PC. Nothing is deleted. Every move can be undone.
 
-**Download:** open the [Actions tab](../../actions), click the latest green run, and download **Daftar-windows** at the bottom. Then read `READ-ME-FIRST.txt` inside the zip.
+**Download:** open the [Actions tab](../../actions), click the latest green **Windows build** run, and download **Daftar-windows** at the bottom (if there is none, press Run workflow first). Then read `READ-ME-FIRST.txt` inside the zip.
 
 ## How it decides
 
@@ -32,6 +32,23 @@ On top of that, an **evidence check**: a "bill" with no amount and no date found
 GST invoices, invoices, receipts (food delivery, rides, UPI), utility and phone bills, bank statements, credit card statements, salary slips, tax papers (Form 16, 26AS, ITR, with the financial year taken from the assessment year), insurance policies, train/flight/bus tickets, hotel bookings, rent agreements, marksheets and certificates, resumes, and ID documents (named without ID numbers or birth dates). Photos and screenshots go by month; installers, archives, videos, audio and code by type.
 
 Finance papers are grouped by **Indian financial year** (April to March). Amounts use Indian digit grouping (₹1,23,456).
+
+## Built-in AI (offline)
+
+A small language model (Qwen2.5 1.5B, Apache 2.0, about 1.1 GB) is downloaded once from inside the app and runs on the PC through llama.cpp, with no graphics card needed. It never sees anything outside the PC.
+
+- It **chooses among the kinds the rules find plausible**, and overrules them only with strong evidence in the text.
+- **Every detail it gives is checked** against the document: sender, date and amount must appear in the text, and every word of its label must be backed by the document. Anything unconfirmed is ignored.
+- **Smart mode** asks it only where it adds something (unsure files, kinds that need a precise label, unknown senders). Answers are cached, so rescans are instant.
+
+Benchmark on GitHub's Windows machines, 17 documents the rules handle badly (prescriptions, lab reports, offer letters, invitations, visa appointments, PUC, warranty, loan, property tax...):
+
+| | Right folder | Precise name | Sender in name | Time per file |
+|---|---|---|---|---|
+| Rules only | 14/17 | 8/17 | 12/17 | instant |
+| With Qwen2.5 1.5B | 17/17 | 13/17 | 17/17 | ~2-3 s |
+
+On 25 documents the rules already get right, it changed none.
 
 ## Safety
 
@@ -60,7 +77,7 @@ python tests/samples.py demo    # a messy sample folder to try it on
 | Moving and undo | `daftar/history.py` |
 | Window, auto-sort, Windows integration | `daftar/gui.py`, `daftar/watch.py`, `daftar/winshell.py` |
 
-Every push builds and tests on a real Windows machine (`.github/workflows/windows.yml`). Pushing a tag like `v0.1.0` publishes a release with the zip.
+Builds run only when started by hand: GitHub > Actions > **Windows build** > Run workflow. It tests on a real Windows machine, builds the app with its AI engine, and checks the packaged app really runs a model. Running it on a tag like `v0.2.0` also publishes a release. **Built-in AI benchmark** (also manual) scores the candidate models on accuracy and speed.
 
 ## Not built yet
 
