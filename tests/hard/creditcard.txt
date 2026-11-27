@@ -1,0 +1,7 @@
+ICICI Bank Credit Card Statement
+Statement Date: 18/02/2026
+Payment Due Date: 08/03/2026
+Total Amount Due: Rs. 23,418.60
+Minimum Amount Due: Rs. 1,170.00
+Transactions
+12/02/2026 AMAZON PAY INDIA 2,499.00

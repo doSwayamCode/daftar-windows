@@ -1,0 +1,133 @@
+"""Example snippets that teach the word-statistics reader what each type looks like.
+
+These are written by hand, in the style of real Indian documents. The reader
+also learns from the person's own corrections (see learning.py), so it gets
+better the more it is used.
+"""
+
+SEED = {
+    "gst_invoice": [
+        "TAX INVOICE GSTIN 07AABCU9603R1ZV Place of Supply Delhi HSN 8471 Taxable Value CGST 9% SGST 9% Total",
+        "Tax Invoice Invoice No INV/24-25/0192 GSTIN of supplier IGST 18% HSN/SAC Taxable amount grand total",
+        "Original for recipient tax invoice cgst sgst state code taxable value amount in words rupees only",
+        "GST invoice seller gstin buyer gstin place of supply maharashtra igst hsn code quantity rate",
+        "Invoice under section 31 GST taxable value CGST amount SGST amount total invoice value",
+        "TAX INVOICE sold by retailer gstin hsn qty unit price net amount tax rate tax type igst",
+        "e-invoice IRN ack no tax invoice gstin hsn taxable value cgst sgst round off",
+    ],
+    "invoice": [
+        "INVOICE Invoice Number 1042 Invoice Date Bill To Description Qty Rate Amount Subtotal Amount Due",
+        "Invoice billed to client services rendered hours rate total amount due payment terms 15 days",
+        "Freelance invoice bill to project design fee subtotal total due bank details for payment",
+        "Invoice no due date item description quantity unit price subtotal discount total",
+        "Invoice from consultant professional fees amount payable within 30 days account details",
+        "Invoice receipt for subscription billing period plan amount total charged card ending",
+    ],
+    "receipt": [
+        "Payment Receipt Payment received Transaction ID UPI Ref No Paid via UPI Amount paid Thank you",
+        "Order Summary Order ID Item total delivery fee order total paid via Google Pay delivered",
+        "Thank you for your order order id items packaging charges grand total payment method upi",
+        "Receipt no received with thanks from the sum of rupees by cash towards fees",
+        "Payment successful transaction id merchant amount paid date time upi transaction id",
+        "Your order has been delivered order total item price quantity paid online invoice will follow",
+        "Fee receipt receipt number student name amount received mode of payment online",
+        "Thanks for riding trip fare booking fee total paid via upi ride",
+        "Trip receipt total fare paid cash rider driver distance time",
+    ],
+    "utility_bill": [
+        "Electricity Bill Consumer No CA No Units Consumed kWh Meter reading Bill Date Due Date Amount Payable",
+        "Postpaid bill mobile number bill period plan charges data usage amount payable due date",
+        "Broadband bill account number billing period plan speed usage total amount due pay by",
+        "BSES electricity bill sanctioned load meter number previous reading current reading units energy charges",
+        "Water bill connection number billing period consumption kilolitres amount payable",
+        "Gas bill bp number consumption scm billing period amount due date",
+        "Monthly statement mobile services itemised calls sms data rental charges amount payable",
+    ],
+    "bank_statement": [
+        "Statement of Account Account Number IFSC Opening Balance Date Narration Withdrawal Deposit Closing Balance",
+        "Account statement value date transaction details cheque no debit credit balance",
+        "Savings account statement branch ifsc micr opening balance closing balance period",
+        "Bank statement narration upi neft imps withdrawal amt deposit amt closing balance",
+        "Statement period account holder customer id txn date description debit credit balance",
+    ],
+    "credit_card": [
+        "Credit card statement statement date payment due date total amount due minimum amount due transactions",
+        "Card statement credit limit available credit limit total amount due minimum due reward points earned",
+        "Your credit card statement card number ending total dues minimum amount due due date",
+        "Credit card account summary previous balance payments purchases total amount due credit limit",
+    ],
+    "salary_slip": [
+        "Salary Slip for the month Employee Code Basic HRA Gross Earnings Provident Fund Professional Tax Net Pay",
+        "Payslip employee name designation earnings deductions net salary payable bank account",
+        "Pay slip month basic salary house rent allowance special allowance gross deductions net pay",
+        "Salary statement employee id days paid earnings basic hra conveyance deductions pf esi tds net pay",
+        "Payslip stipend intern earnings total deductions net amount credited",
+    ],
+    "tax": [
+        "FORM NO. 16 Certificate under section 203 TDS PAN of the employee TAN of the deductor Assessment Year",
+        "Income Tax Return Acknowledgement ITR-V Assessment Year e-filing acknowledgement number",
+        "Form 26AS annual tax statement tax deducted at source assessment year pan",
+        "Indian income tax return verification form assessment year gross total income tax payable refund",
+        "Challan 280 income tax payment assessment year bsr code challan serial number",
+    ],
+    "insurance": [
+        "Policy Schedule Policy Number Policyholder Sum Insured Premium Policy Period Nominee",
+        "Health insurance policy certificate insured members sum insured premium paid policy period",
+        "Motor insurance policy vehicle registration idv premium policy no own damage third party",
+        "Life insurance premium receipt policy no sum assured premium due date next premium",
+        "Term insurance policy document life assured sum assured nominee premium paying term",
+    ],
+    "travel_ticket": [
+        "IRCTC Electronic Reservation Slip PNR Train No Coach Berth Quota Passenger Departure Arrival",
+        "E-Ticket booking confirmed PNR flight departure arrival terminal passenger seat baggage",
+        "Boarding pass flight gate seat boarding time passenger name sequence",
+        "Bus ticket redbus pnr boarding point dropping point seat number journey date",
+        "Itinerary e-ticket airline pnr passenger flight number departs arrives fare summary",
+        "Metro ticket journey from to fare qr valid",
+    ],
+    "hotel_booking": [
+        "Booking Confirmed Hotel Check-in Check-out Guests Room Type Nights Booking ID",
+        "Your stay hotel booking id check in date check out date guests room total amount paid",
+        "Reservation confirmation property address check-in from 2 pm check-out 11 am room nights",
+        "Homestay booking guests nights check-in check-out host contact",
+    ],
+    "rent_agreement": [
+        "Rent Agreement between landlord and tenant monthly rent security deposit premises term of lease",
+        "Rental agreement lessor lessee premises situated at monthly rent payable on or before",
+        "Leave and licence agreement licensor licensee monthly licence fee deposit premises",
+        "Lease agreement tenant shall pay rent landlord premises maintenance notice period",
+    ],
+    "education": [
+        "Statement of Marks University Semester Roll No Subject Marks Obtained SGPA CGPA Result Pass",
+        "This is to certify that has successfully completed the course certificate of completion",
+        "Grade card examination semester enrolment number credits grade points cgpa",
+        "Certificate of participation college event organised by department",
+        "Admit card examination roll number centre date subject university",
+        "Marksheet board of secondary education roll no subject theory practical total",
+    ],
+    "resume": [
+        "Resume Education Work Experience Skills Projects Achievements LinkedIn Email Phone",
+        "Curriculum Vitae profile summary experience internship education skills certifications",
+        "Name email phone linkedin github education b.com experience projects skills languages",
+        "Professional summary key skills work experience responsibilities education hobbies",
+    ],
+    "id_document": [
+        "Government of India Aadhaar Unique Identification Authority of India Date of Birth Male Female",
+        "Income Tax Department Permanent Account Number Card Name Father's Name Date of Birth",
+        "Republic of India Passport type country code passport no given name date of birth place of issue",
+        "Driving Licence licence no date of issue validity transport non transport dob blood group",
+        "Election Commission of India elector photo identity card voter name father name",
+    ],
+    "other": [
+        "Chapter one introduction this chapter explains the concept with examples and exercises",
+        "Meeting notes agenda discussion points action items next steps",
+        "Dear sir madam I am writing to request kindly regards yours sincerely",
+        "Lecture notes unit 3 marketing mix product price place promotion definitions",
+        "Recipe ingredients method serves cooking time",
+        "The quick summary of the article discusses the market and the outlook for the year",
+        "Assignment question answer explain with diagram case study",
+        "Brochure features benefits contact us visit our website",
+        "Screenshot chat message hi hello ok see you tomorrow",
+        "Presentation slide agenda objectives findings recommendations thank you",
+    ],
+}

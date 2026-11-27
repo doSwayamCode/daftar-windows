@@ -1,0 +1,101 @@
+name: Windows build
+
+# Runs on a real Windows computer provided free by GitHub:
+# tests everything, builds Daftar.exe, tries the built app, and uploads it.
+on:
+  push:
+    branches: [main]
+    tags: ["v*"]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: windows-latest
+    timeout-minutes: 30
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: requirements*.txt
+
+      - name: Install
+        run: python -m pip install -r requirements-dev.txt
+
+      - name: What this Windows PC offers (OCR, local AI)
+        run: python -m daftar.cli doctor
+
+      - name: OCR works from a background thread (as in the app)
+        continue-on-error: true
+        run: python tests/ocr_smoke.py
+
+      - name: Run all tests
+        run: python -m pytest -v tests
+
+      - name: Build Daftar.exe and daftar-cli.exe
+        run: |
+          $common = @("--noconfirm", "--onefile", "--icon", "assets/daftar.ico",
+                      "--collect-submodules", "winrt", "--collect-all", "pypdfium2",
+                      "--collect-all", "pypdfium2_raw", "--hidden-import", "pystray._win32",
+                      "--add-data", "assets/daftar.png;assets")
+          pyinstaller @common --windowed --name Daftar run_gui.py
+          pyinstaller @common --console --name daftar-cli run_cli.py
+          Get-ChildItem dist
+
+      - name: Try the built app on sample files
+        env:
+          DAFTAR_HOME: ${{ runner.temp }}\daftar-home
+          PYTHONIOENCODING: utf-8
+        run: |
+          python tests/samples.py "$env:RUNNER_TEMP\demo"
+          .\dist\daftar-cli.exe doctor
+          $out = .\dist\daftar-cli.exe --no-ai preview "$env:RUNNER_TEMP\demo" | Out-String
+          Write-Output $out
+          foreach ($want in @("Airtel Bill", "Form 16 AY 2026-27", "IRCTC Ticket New Delhi to Lucknow",
+                              "HDFC Bank Statement", "_Duplicates")) {
+            if ($out -notmatch [regex]::Escape($want)) { throw "Expected '$want' in the preview" }
+          }
+          .\dist\daftar-cli.exe --no-ai sort "$env:RUNNER_TEMP\demo" -y
+          if (-not (Test-Path "$env:RUNNER_TEMP\demo\Finance\FY 2025-26\Bills")) { throw "Bills folder missing" }
+          .\dist\daftar-cli.exe undo
+          if (Test-Path "$env:RUNNER_TEMP\demo\Finance") { throw "Undo left folders behind" }
+          if (-not (Test-Path "$env:RUNNER_TEMP\demo\scan0001.pdf")) { throw "Undo did not restore files" }
+          Write-Output "Built app sorted and un-sorted the sample folder correctly."
+
+      - name: The window opens and stays open
+        env:
+          DAFTAR_HOME: ${{ runner.temp }}\daftar-home-gui
+        run: |
+          $p = Start-Process .\dist\Daftar.exe -PassThru
+          Start-Sleep -Seconds 15
+          if ($p.HasExited) { throw "Daftar.exe closed by itself (exit code $($p.ExitCode))" }
+          Stop-Process $p
+          Write-Output "Daftar.exe started and stayed open."
+
+      - name: Package
+        run: |
+          New-Item -ItemType Directory pkg | Out-Null
+          Copy-Item dist\Daftar.exe, dist\daftar-cli.exe pkg\
+          Copy-Item docs\READ-ME-FIRST.txt pkg\
+          Compress-Archive -Path pkg\* -DestinationPath Daftar-windows.zip
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Daftar-windows
+          path: Daftar-windows.zip
+
+      - name: Publish a release (only for version tags like v0.1.0)
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: softprops/action-gh-release@v2
+        with:
+          files: Daftar-windows.zip
+          generate_release_notes: true

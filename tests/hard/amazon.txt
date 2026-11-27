@@ -1,0 +1,10 @@
+Amazon.in
+Tax Invoice/Bill of Supply/Cash Memo
+Sold By: Appario Retail Private Ltd
+GSTIN: 29AAACXXXX1Z5
+Order Number: 408-1234567-8901234   Order Date: 03.03.2026
+Invoice Number: BLR8-123456   Invoice Date: 03.03.2026
+Description: boAt Airdopes 141  HSN: 8518
+IGST 18%
+TOTAL: 1,299.00
+Amount in Words: One Thousand Two Hundred Ninety-nine only

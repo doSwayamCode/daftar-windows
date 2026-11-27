@@ -1,0 +1,53 @@
+DAFTAR - tidy your files (early test version)
+=============================================
+
+WHAT IT DOES
+Daftar reads your files (PDFs, scans, photos of documents, screenshots,
+Word files), gives each one a clear name and puts it in the right folder:
+
+   scan0001.pdf      ->  Finance\FY 2025-26\Bills\2026-03-14 Airtel Bill ₹706.82.pdf
+   form16.pdf        ->  Finance\FY 2025-26\Tax\Form 16 AY 2026-27 Acme Learning.pdf
+   e_ticket.pdf      ->  Travel\2026-04\2026-04-18 IRCTC Ticket New Delhi to Lucknow.pdf
+
+Everything happens on your PC. Nothing is uploaded. Nothing is ever deleted.
+
+HOW TO USE IT
+1. Double-click Daftar.exe.
+   Windows may say "Windows protected your PC". This is because the test
+   version is not signed yet. Click "More info", then "Run anyway".
+2. It shows your Downloads folder. Press "Scan folder".
+   (Or press "Choose..." to pick another folder.)
+3. Look at the list. Nothing has moved yet.
+   Click any file to see "Why this name?" - exactly what Daftar read.
+4. Press "Sort files".
+5. Changed your mind? Press "Undo last sort". Everything goes back.
+
+FILES MARKED "NOT SURE"
+Daftar reads every file in two separate ways (keyword rules and word
+statistics). It only files something when both agree. If they don't, the
+file goes into a "_Not sure" folder for you to look at.
+Right-click it and choose "This is a..." - Daftar learns from your answer.
+
+USEFUL EXTRAS (Tools > Settings)
+- Only rename unclear names like IMG_2031 or scan0001
+- Put the date at the end of the name, or write Rs instead of ₹
+- "Sort with Daftar" when you right-click any folder in File Explorer
+  (on Windows 11 it is under "Show more options")
+- Start with Windows and auto-sort new downloads
+- Tick "Auto-sort new downloads" at the bottom of the window to file new
+  downloads automatically. Only files Daftar is sure about are moved.
+
+HINDI DOCUMENTS
+To read Hindi text in scans and photos, add Hindi in Windows:
+Settings > Time & language > Language & region > Add a language > Hindi.
+
+OPTIONAL: A LOCAL AI AS A THIRD READER
+If you install Ollama (ollama.com) and run a small model such as
+"ollama pull qwen2.5:3b", Daftar finds it automatically and asks it as a
+third reader. It still runs entirely on your PC.
+
+WHAT IT WILL NOT TOUCH
+Files still downloading, hidden and system files, shortcuts, online-only
+OneDrive files, and code project folders.
+
+Problems or ideas? Tell the person who sent you this.

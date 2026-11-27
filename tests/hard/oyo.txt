@@ -1,0 +1,7 @@
+OYO
+Booking Confirmed
+Booking ID: OYO-8812XX
+Hotel: Townhouse 123 Goa
+Check-in: 10 May 2026   Check-out: 13 May 2026
+Guests: 2   Nights: 3   Room Type: Deluxe
+Amount paid: Rs. 6,450

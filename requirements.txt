@@ -1,0 +1,15 @@
+# What Daftar needs to run.
+pypdfium2>=4.30        # reads PDFs, and turns scanned PDF pages into images for OCR
+pillow>=10.0           # images, photo dates, tray icon
+pystray>=0.19          # icon near the clock for auto-sort
+# Windows' built-in OCR (reading text in images), Windows 10 and 11 only.
+winrt-runtime>=2.0; sys_platform == "win32"
+winrt-Windows.Foundation>=2.0; sys_platform == "win32"
+winrt-Windows.Foundation.Collections>=2.0; sys_platform == "win32"
+winrt-Windows.Globalization>=2.0; sys_platform == "win32"
+winrt-Windows.Graphics.Imaging>=2.0; sys_platform == "win32"
+winrt-Windows.Media.Ocr>=2.0; sys_platform == "win32"
+winrt-Windows.Storage>=2.0; sys_platform == "win32"
+winrt-Windows.Storage.Streams>=2.0; sys_platform == "win32"
+# Other systems (for development only): OCR through Tesseract if installed.
+pytesseract>=0.3; sys_platform != "win32"
