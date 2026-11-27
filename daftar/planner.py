@@ -18,7 +18,7 @@ from .doctypes import (BY_KEY, DOCUMENT_EXTS, EXTENSION_GROUPS, IMAGE_EXTS, OPEN
                        OTHER, READABLE_GROUP_EXTS, financial_year)
 from .extract import extract
 from .naming import is_unclear, safe_name, unique_path
-from .readers import LocalAIReader, RuleReader, StatsReader, decide
+from .readers import LocalAIReader, RuleReader, StatsReader, decide, verify
 from .safety import skip_reason
 
 NOT_SURE = "_Not sure"
@@ -278,8 +278,14 @@ class Planner:
         if not amount and a.get("amount") and t.uses_amount and not det.drop_amount:
             sym = "₹" if re.search(r"₹|\brs\b|inr|rupee", text, re.I) else "₹"
             amount = F.Found((a["amount"], sym), "the AI's reading, confirmed in the text")
-        ai_label = a.get("label") if t.key in OPEN_LABEL_KINDS and ai \
-            and ai.doc_type in (t.key, OTHER) else None
+        ai_label = None
+        if t.key in OPEN_LABEL_KINDS and ai:
+            if ai.doc_type in (t.key, OTHER):
+                ai_label = a.get("label")
+            elif (a.get("raw") or {}).get("label"):
+                # The AI picked the wrong kind but may still name the document
+                # well ("Discharge Summary"): re-check its label for this kind.
+                ai_label = verify({"label": a["raw"]["label"]}, text, t.key)["label"]
         if a.get("rejected"):
             item.why.append("Ignored AI details the document does not confirm: "
                             + ", ".join(a["rejected"]))

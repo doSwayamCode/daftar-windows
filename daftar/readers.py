@@ -309,6 +309,14 @@ def _snippet(text):
 
 # ------------------------------------------------- checking the AI's answers
 
+_SYNONYMS = {
+    "prescription": ["rx"], "invite": ["invitation", "cordially invite"],
+    "invitation": ["invite"], "ticket": ["booking id", "ticket s"], "receipt": ["amount paid", "paid"],
+    "payslip": ["salary slip", "pay slip"], "medical": ["patient", "diagnosis"],
+    "doctor": ["dr", "mbbs"], "experience": ["worked with", "to whomsoever it may concern"],
+    "appointment": ["appointment date", "appointment confirmation"],
+}
+
 _GENERIC = {"document", "documents", "letter", "form", "file", "copy", "page", "details",
             "record", "records", "information", "official", "general", "other", "notice",
             "confirmation", "summary", "statement", "report", "card"}
@@ -344,16 +352,20 @@ def verify(ans, text, kind):
             n = _norm(kw)
             if n and re.search(rf"(?<![a-z0-9]){re.escape(n)}(?![a-z0-9])", low):
                 kind_hits += 1
-            vocab.update(w[:5] for w in n.split() if len(w) >= 2)
+                vocab.update(w[:5] for w in n.split() if len(w) >= 2)   # only keywords really present
+    # A few words documents rarely spell out: a prescription says "Rx".
+    for word, signs in _SYNONYMS.items():
+        if any(re.search(rf"(?<![a-z0-9]){re.escape(x)}(?![a-z0-9])", low) for x in signs):
+            vocab.add(word[:5])
     out["kind_hits"] = kind_hits
     out["grounded"] = kind_hits >= 1
     words = [w for w in label.split() if len(w) >= 2]
     if 1 <= len(words) <= 6 and len(label) <= 40:
         meaningful = [w.lower() for w in words if w.lower() not in _GENERIC and w.lower() not in ("and", "of", "for", "the")]
         backed = [w for w in meaningful if w[:5] in low or w[:5] in vocab]
-        # Every meaningful word must be backed by the document or by what
-        # this kind of document is known to contain. "Vehicle RC" on a
-        # pollution certificate fails: nothing in it says RC.
+        # Every meaningful word must come from the document (or a keyword
+        # of this kind that the document really contains). "Vehicle RC" or
+        # "Vehicle Registration" on a pollution certificate fails.
         if meaningful and len(backed) == len(meaningful):
             out["label"] = _title(label)
         else:
@@ -474,6 +486,20 @@ def decide(votes) -> Decision:
             return Decision(kind, True, f"all three readers agree: {_label(kind)}", votes)
         return Decision(kind, True, f"both readers agree: {_label(kind)}", votes)
 
+    if ai and ai_kind not in plausible and not ai_strong:
+        # A near miss: the AI's kind is a cousin of a plausible one ("concert
+        # ticket" filed as a train ticket), or its own label names one
+        # ("Property Tax Receipt" -> property). Use the plausible kind.
+        order = [k for k, _ in rule.extra.get("ranked", [])] + [stats.doc_type]
+        by_family = [k for k in order if k in plausible and _compatible(k, ai_kind)]
+        raw_label = str((ai.extra.get("raw") or {}).get("label") or "").lower()
+        by_label = [k for k in order if k in plausible and k in BY_KEY and any(
+            len(kw) > 4 and kw in raw_label for kw in BY_KEY[k].keywords)]
+        pick = (by_label or by_family or [None])[0]
+        if pick:
+            return Decision(pick, True, f"the AI read it as {ai_label or _label(pick)}, "
+                                        "and the rules also found it likely", votes)
+
     if ai and ai_kind != OTHER and (ai_kind in plausible or ai_strong):
         why = "the rules also found it likely" if ai_kind in plausible else "the text clearly supports it"
         return Decision(ai_kind, True,
@@ -495,8 +521,8 @@ def decide(votes) -> Decision:
 # Kinds a small model may reasonably mix up without being wrong about
 # where the file belongs: never treated as a disagreement.
 _FAMILIES = [{"gst_invoice", "invoice", "receipt"}, {"bank_statement", "credit_card"},
-             {"travel_ticket", "hotel_booking"}, {"education", "work_letter"},
-             {"utility_bill", "invoice"}]
+             {"travel_ticket", "hotel_booking", "event"}, {"education", "work_letter"},
+             {"utility_bill", "invoice"}, {"investment", "bank_statement"}]
 
 
 def _compatible(a, b):
