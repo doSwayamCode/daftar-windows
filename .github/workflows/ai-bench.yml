@@ -41,7 +41,8 @@ jobs:
           path: models
           key: model-${{ matrix.model }}-v1
       - name: Download the model (once; cached afterwards)
-        run: python -c "from daftar import brain; import sys; print(brain.download(sys.argv[1], progress=lambda d,t: None))" ${{ matrix.model }}
+        run: |
+          python -c "import sys; from daftar import brain; print(brain.download(sys.argv[1]))" ${{ matrix.model }}
       - name: Benchmark
         env:
           DAFTAR_LLAMA_SERVER: ${{ github.workspace }}\llama\llama-server.exe
