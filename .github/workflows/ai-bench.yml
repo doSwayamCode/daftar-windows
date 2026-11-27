@@ -1,0 +1,48 @@
+name: Built-in AI benchmark
+
+# Runs three small AI models on a real Windows machine and scores them on
+# accuracy and speed, so the default model is chosen on evidence.
+on:
+  push:
+    branches: [main]
+    paths: ["daftar/readers.py", "daftar/planner.py", "daftar/brain.py", "tests/ai_bench.py",
+            "tests/unusual/**", ".github/workflows/ai-bench.yml"]
+  workflow_dispatch:
+
+jobs:
+  bench:
+    runs-on: windows-latest
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        model: [qwen2.5-1.5b, qwen2.5-0.5b, llama3.2-1b]
+    defaults:
+      run:
+        shell: pwsh
+    env:
+      DAFTAR_MODELS: ${{ github.workspace }}\models
+      GH_TOKEN: ${{ github.token }}
+      PYTHONIOENCODING: utf-8
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: requirements*.txt
+      - name: Install
+        run: python -m pip install -r requirements-dev.txt
+      - name: Get the llama.cpp engine
+        run: pwsh tools/get_llama.ps1
+      - name: Cache the model
+        uses: actions/cache@v4
+        with:
+          path: models
+          key: model-${{ matrix.model }}-v1
+      - name: Download the model (once; cached afterwards)
+        run: python -c "from daftar import brain; import sys; print(brain.download(sys.argv[1], progress=lambda d,t: None))" ${{ matrix.model }}
+      - name: Benchmark
+        env:
+          DAFTAR_LLAMA_SERVER: ${{ github.workspace }}\llama\llama-server.exe
+        run: python tests/ai_bench.py ${{ matrix.model }}

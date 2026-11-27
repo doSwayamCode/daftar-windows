@@ -1,0 +1,7 @@
+Municipal Corporation of Delhi
+Property Tax Payment Receipt
+Property ID: 0123XXXX   Owner: Ramesh Chand
+Address: C-45, Rohini Sector 8, Delhi
+Assessment Year: 2026-27
+Date of Payment: 29/06/2026
+Amount Paid: Rs. 3,412.00   Mode: Net Banking

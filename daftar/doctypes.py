@@ -105,7 +105,65 @@ DOC_TYPES = [
         "driving license": 3, "election commission": 3, "voter": 2,
         "date of birth": 1, "dob": 1,
     }, uses_amount=False, by_financial_year=False),
+    # ---- Kinds added with the built-in AI. The rules know a little about
+    # each; the AI gives every file its own precise label ("Blood Test
+    # Report", "Internship Offer Letter") within these folders.
+    DocType("medical", "Medical Record", "Health", {
+        "prescription": 3, "rx": 1, "diagnosis": 2, "patient": 2, "mbbs": 3,
+        "haemoglobin": 3, "hemoglobin": 3, "reference range": 3, "test report": 2,
+        "lab report": 3, "pathology": 3, "pathlabs": 3, "discharge summary": 3,
+        "date of admission": 3, "vaccination": 3, "vaccine": 2, "clinic": 2,
+        "hospital": 2, "dosage": 2, "tab.": 1, "opd": 2, "uhid": 3,
+    }, uses_amount=False, by_financial_year=False),
+    DocType("work_letter", "Letter", "Work", {
+        "offer letter": 3, "pleased to offer": 3, "appointment letter": 3,
+        "experience letter": 3, "relieving letter": 3, "date of joining": 3,
+        "joining date": 3, "stipend": 2, "to whomsoever it may concern": 2,
+        "no objection certificate": 3, "worked with": 2, "designation": 1,
+        "internship": 1, "hr team": 2, "authorised signatory": 1,
+    }, uses_amount=False, by_financial_year=False),
+    DocType("investment", "Investment Statement", "Finance/{fy}/Investments", {
+        "mutual fund": 3, "folio": 3, "nav": 2, "sip": 2, "demat": 3,
+        "holding statement": 3, "consolidated account statement": 3, "isin": 3,
+        "dp id": 3, "units": 1, "scheme": 1, "market value": 2, "cams": 2, "kfintech": 2,
+    }, uses_amount=False),
+    DocType("loan", "Loan Document", "Finance/Loans", {
+        "loan account": 3, "sanction letter": 3, "sanctioned": 2, "emi": 3,
+        "rate of interest": 2, "tenure": 2, "repayment schedule": 3,
+        "loan amount": 3, "disbursement": 2, "moratorium": 3, "principal": 1,
+    }, uses_amount=False, by_financial_year=False),
+    DocType("government", "Government Document", "Personal/Government", {
+        "passport seva": 3, "vfs": 3, "visa": 3, "visa application": 3,
+        "application reference": 2, "appointment confirmation": 2,
+        "domicile certificate": 3, "income certificate": 3, "birth certificate": 3,
+        "ration card": 3, "e-district": 3, "embassy": 3, "consulate": 3,
+    }, uses_amount=False, by_financial_year=False),
+    DocType("vehicle", "Vehicle Document", "Personal/Vehicle", {
+        "registration certificate": 3, "vehicle no": 3, "chassis": 3, "engine no": 3,
+        "puc": 3, "pollution under control": 3, "rto": 3, "fastag": 3,
+        "two wheeler": 2, "four wheeler": 2, "motor vehicle": 2,
+    }, uses_amount=False, by_financial_year=False),
+    DocType("warranty", "Warranty", "Home/Warranties", {
+        "warranty": 3, "warranty card": 3, "guarantee": 2, "serial number": 2,
+        "model no": 2, "user manual": 3, "instruction manual": 3,
+        "date of purchase": 2, "service center": 2, "compressor": 1,
+    }, uses_amount=False, by_financial_year=False),
+    DocType("event", "Invitation", "Personal/Events", {
+        "cordially invite": 3, "invitation": 2, "wedding": 3, "reception": 2,
+        "rsvp": 3, "venue": 2, "save the date": 3, "bookmyshow": 3,
+        "concert": 3, "show time": 3, "tour": 1, "ticket(s)": 2, "event": 1,
+    }, uses_amount=False, by_financial_year=False),
+    DocType("property", "Property Document", "Home", {
+        "property tax": 3, "property id": 3, "maintenance charges": 3, "society": 2,
+        "flat no": 2, "sale deed": 3, "khasra": 3, "mutation": 2,
+        "municipal corporation": 2, "owner": 1,
+    }, by_financial_year=False),
 ]
+
+# Kinds where the AI's own label is used in the name (it is more precise
+# than the generic one: "Blood Test Report" rather than "Medical Record").
+OPEN_LABEL_KINDS = {"medical", "work_letter", "investment", "loan", "government",
+                    "vehicle", "warranty", "event", "property", "education", "other"}
 
 BY_KEY = {t.key: t for t in DOC_TYPES}
 OTHER = "other"

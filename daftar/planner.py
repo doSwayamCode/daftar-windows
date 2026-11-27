@@ -13,8 +13,9 @@ from datetime import date, datetime
 from . import details
 from . import fields as F
 from . import learning
-from .doctypes import (BY_KEY, DOCUMENT_EXTS, EXTENSION_GROUPS, IMAGE_EXTS, OTHER,
-                       READABLE_GROUP_EXTS, financial_year)
+from .aicache import AICache
+from .doctypes import (BY_KEY, DOCUMENT_EXTS, EXTENSION_GROUPS, IMAGE_EXTS, OPEN_LABEL_KINDS,
+                       OTHER, READABLE_GROUP_EXTS, financial_year)
 from .extract import extract
 from .naming import is_unclear, safe_name, unique_path
 from .readers import LocalAIReader, RuleReader, StatsReader, decide
@@ -51,19 +52,42 @@ class PlanItem:
 
 
 class Planner:
-    def __init__(self, settings, use_ai=None):
+    def __init__(self, settings, use_ai=None, ai_reader=None):
+        """use_ai=False turns every AI off; ai_reader lets tests pass their own."""
         self.s = settings
         self.rules = RuleReader()
         self.stats = StatsReader(learning.load())
-        ai_on = settings.get("local_ai", True) if use_ai is None else use_ai
-        self.ai = None
-        if ai_on:
-            ai = LocalAIReader(settings.get("local_ai_url"), settings.get("local_ai_model"))
-            self.ai = ai if ai.available else None
+        self.ai = ai_reader
+        self.ai_note = "off"
+        if self.ai is None and use_ai is not False:
+            self.ai = self._connect_ai(settings)
+
+    def _connect_ai(self, s):
+        cache = AICache()
+        if s.get("builtin_ai", True):
+            from . import brain
+            b = brain.shared(s.get("ai_model") or brain.DEFAULT_MODEL)
+            if b.available():
+                if b.start():
+                    r = LocalAIReader(b.url, model=b.key, cache=cache)
+                    if r.available:
+                        self.ai_note = f"built-in ({brain.MODELS[b.key]['name']})"
+                        return r
+                self.ai_note = f"built-in AI could not start: {b.error}"
+            else:
+                self.ai_note = "built-in AI not downloaded yet"
+        if s.get("local_ai", True):
+            r = LocalAIReader(s.get("local_ai_url"), s.get("local_ai_model"), cache=cache)
+            if r.available:
+                self.ai_note = f"your local AI ({r.model})"
+                return r
+        return None
 
     @property
     def ai_status(self):
-        return f"on ({self.ai.model})" if self.ai else "off (no local AI running)"
+        if self.ai:
+            return f"on, {self.ai_note}" if self.ai_note != "off" else f"on ({self.ai.model})"
+        return f"off ({self.ai_note})" if self.ai_note != "off" else "off"
 
     # ---------------------------------------------------------- planning
 
@@ -158,11 +182,12 @@ class Planner:
             return item
 
         votes = [self.rules.read(ex.text), self.stats.read(ex.text)]
-        if self.ai:
-            votes.append(self.ai.read(ex.text))
-        else:
-            item.why.append("Local AI: off (no local AI running, using two readers)")
         decision = decide(votes)
+        if self.ai and self._needs_ai(decision, ex.text):
+            votes.append(self.ai.read(ex.text, item.name))
+            decision = decide(votes)
+        elif not self.ai:
+            item.why.append(f"AI: {self.ai_status}; using the two built-in readers")
         if force_type:
             from .readers import Decision
             decision = Decision(force_type, True, f"you said this is a {BY_KEY[force_type].label.lower()}"
@@ -179,7 +204,8 @@ class Planner:
             else:
                 item.category = "Documents"
                 y = _file_date(path).year
-                item.dst = os.path.join(dest_root, "Documents", str(y), item.name)
+                new_name = self._name_from_ai(item, decision, ex.text) or item.name
+                item.dst = os.path.join(dest_root, "Documents", str(y), new_name)
                 item.status = "sure" if decision.sure else "not_sure"
                 item.reason = "a document, but not a bill, ticket or certificate"
                 if not decision.sure:
@@ -193,6 +219,38 @@ class Planner:
 
     # ------------------------------------------------------- the outcomes
 
+    def _needs_ai(self, decision, text):
+        """In 'smart' mode the AI is asked only where it adds something:
+        the readers are unsure, the kind needs a precise label, or the
+        sender is unknown. 'every' asks it about every document."""
+        if self.s.get("ai_mode", "smart") == "every":
+            return True
+        if not decision.sure or decision.doc_type in OPEN_LABEL_KINDS:
+            return True
+        return F.find_sender(text) is None
+
+    def _name_from_ai(self, item, decision, text):
+        """A name for a document of no known kind, from the AI's checked answer."""
+        ai = next((v for v in decision.votes if v.reader == "Local AI" and v.extra), None)
+        if not ai or not ai.extra.get("label") or self.s.get("rename", "all") == "none":
+            return None
+        stem = os.path.splitext(item.name)[0]
+        if self.s.get("rename", "all") == "unclear" and not is_unclear(stem):
+            return None
+        a = ai.extra
+        when = a.get("date") or (F.find_date(text).value if F.find_date(text) else None)
+        if isinstance(when, tuple):
+            when = when[1]
+        core = details.join_sender_label(a.get("sender") or "", a["label"])
+        pieces = [core]
+        if when:
+            d = when.isoformat()
+            pieces = pieces + [d] if self.s.get("date_position", "start") == "end" else [d] + pieces
+        item.why.append(f"Named from the AI's reading: {a['label']}"
+                        + (f", from {a['sender']}" if a.get("sender") else ""))
+        return safe_name(" ".join(pieces), os.path.splitext(item.name)[1])
+
+
     def _file_document(self, item, decision, text, path, dest_root):
         t = BY_KEY[decision.doc_type]
         ai = next((v for v in decision.votes if v.reader == "Local AI" and v.extra), None)
@@ -202,7 +260,22 @@ class Planner:
             sender = F.Found(det.sender, det.sender)
         amount = F.find_amount(text) if t.uses_amount and not det.drop_amount else None
         when = F.find_date(text)
-        _cross_check_ai(item, ai, sender, amount, when, text)
+        a = ai.extra if ai else {}
+        # The AI fills gaps, but only with details the document confirms.
+        if a.get("sender") and (not sender or (
+                a["sender"].lower().startswith(sender.value.lower())
+                and len(a["sender"]) > len(sender.value) and not det.sender)):
+            # Fill a missing sender, or complete a short one ("Apollo" -> "Apollo Clinic").
+            sender = F.Found(a["sender"], "the AI's reading, confirmed in the text")
+        if not when and a.get("date"):
+            when = F.Found(a["date"], "the AI's reading, confirmed in the text")
+        if not amount and a.get("amount") and t.uses_amount and not det.drop_amount:
+            sym = "₹" if re.search(r"₹|\brs\b|inr|rupee", text, re.I) else "₹"
+            amount = F.Found((a["amount"], sym), "the AI's reading, confirmed in the text")
+        ai_label = a.get("label") if t.key in OPEN_LABEL_KINDS else None
+        if a.get("rejected"):
+            item.why.append("Ignored AI details the document does not confirm: "
+                            + ", ".join(a["rejected"]))
 
         parts_date = ""
         doc_day = None
@@ -236,8 +309,8 @@ class Planner:
         if det.fy:
             item.why.append(f"Financial year: {det.fy}, from the assessment year in the document")
         folder = t.folder.format(fy=fy, ym=basis.strftime("%Y-%m"))
-        label = det.label or t.label
-        item.category = label
+        label = ai_label or det.label or t.label
+        item.category = det.label or t.label
 
         # Name: only rename when we found enough to make a better name.
         ext = os.path.splitext(path)[1]
@@ -246,8 +319,8 @@ class Planner:
             parts_date = ""
         known = sum(bool(x) for x in (parts_date, sender, amt_str, det.suffix))
         needed = 2 if t.uses_amount and not det.drop_amount else 1
-        if det.label and det.label != t.label:
-            needed = 1      # "Form 16 AY 2026-27" says enough on its own
+        if (det.label and det.label != t.label) or ai_label:
+            needed = 1      # "Form 16 AY 2026-27" or "Blood Test Report" says enough
         new_stem = stem
         mode = self.s.get("rename", "all")
         if known >= needed and (mode == "all" or (mode == "unclear" and is_unclear(stem))):
@@ -319,23 +392,6 @@ def _describe_vote(v):
     pct = f"{min(99, round(v.confidence * 100))}%"
     ev = f" — {', '.join(v.evidence[:5])}" if v.evidence else ""
     return f"{v.reader}: {label} ({pct} sure){ev}"
-
-
-def _cross_check_ai(item, ai, sender, amount, when, text):
-    """The local AI's details are trusted only if they appear in the text."""
-    if not ai:
-        return
-    a = ai.extra
-    if a.get("amount") not in (None, "") and not amount:
-        try:
-            n = float(str(a["amount"]).replace(",", ""))
-            if re.search(re.escape(f"{n:,.2f}") + "|" + re.escape(f"{n:.0f}"), text):
-                item.why.append(f"Local AI found amount {n:,.0f}; confirmed in the text")
-        except ValueError:
-            pass
-    if a.get("sender") and sender and a["sender"].lower() not in sender.value.lower() \
-            and sender.value.lower() not in str(a["sender"]).lower():
-        item.why.append(f"Note: local AI read the sender as “{a['sender']}”")
 
 
 def _clip(s, n=70):

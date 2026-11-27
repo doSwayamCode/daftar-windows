@@ -13,6 +13,8 @@ A file is filed automatically only when the readers agree. See decide().
 import json
 import math
 import re
+import time
+import urllib.error
 import urllib.request
 from collections import Counter, defaultdict
 from dataclasses import dataclass, field
@@ -135,33 +137,88 @@ class StatsReader:
 
 # -------------------------------------------------------- local AI reader
 
-LLM_PROMPT = """You sort documents on someone's computer. Read the document text and answer with JSON only.
-Allowed types: {types}, other.
-Return: {{"type": one allowed type, "sender": company or person who issued it or null,
-"amount": main total as a number or null, "currency": "INR"/"USD"/"EUR"/"GBP" or null,
-"date": the document's own date as YYYY-MM-DD or null}}
-Copy sender, amount and date exactly from the text; never guess.
+KIND_HELP = {
+    "gst_invoice": "tax invoice showing GSTIN / CGST / SGST / IGST",
+    "invoice": "invoice for goods or services without GST details",
+    "receipt": "payment receipt, order summary, ride, food or membership payment",
+    "utility_bill": "electricity, water, gas, mobile or broadband bill",
+    "credit_card": "credit card statement",
+    "bank_statement": "bank account statement",
+    "salary_slip": "salary slip or payslip",
+    "tax": "income tax papers: Form 16, ITR, 26AS, tax challan",
+    "insurance": "insurance policy or premium notice",
+    "travel_ticket": "train, flight or bus ticket, boarding pass",
+    "hotel_booking": "hotel or homestay booking",
+    "rent_agreement": "rent, lease or licence agreement",
+    "education": "marksheet, certificate, admit card, college or school notice, fee receipt",
+    "resume": "resume or CV",
+    "id_document": "Aadhaar, PAN, passport, driving licence, voter ID",
+    "medical": "prescription, lab or test report, hospital papers, vaccination",
+    "work_letter": "offer, appointment, experience or relieving letter",
+    "investment": "mutual fund, demat or shares statement",
+    "loan": "loan sanction letter, EMI or loan statement",
+    "government": "visa or passport appointment, government certificate or application",
+    "vehicle": "vehicle RC, PUC certificate, FASTag, vehicle papers",
+    "warranty": "warranty card or product manual",
+    "event": "invitation, or a ticket for a concert, movie or event",
+    "property": "property tax, society maintenance, sale deed",
+    "other": "anything else",
+}
 
-Document text:
-\"\"\"{text}\"\"\""""
+AI_PROMPT = """You help organise files on a computer in India. Read the document and describe it.
+
+Kinds:
+{kinds}
+
+Reply with JSON:
+- "label": 2 to 4 English words in Title Case naming exactly what this document is, like "Blood Test Report", "Internship Offer Letter", "Concert Ticket", "College Notice". No person names, dates or amounts.
+- "kind": the best kind from the list.
+- "sender": the company, institution or office that issued it, copied exactly as written, or null.
+- "date": the document's own date (issue, bill, appointment or event date) as YYYY-MM-DD, or null. Never a date of birth.
+- "amount": the main total paid or payable as a number, or null.
+
+File name: {filename}
+Document:
+\"\"\"
+{text}
+\"\"\""""
+
+AI_SCHEMA = {
+    "type": "object",
+    "properties": {
+        "label": {"type": "string"},
+        "kind": {"type": "string", "enum": list(KIND_HELP)},
+        "sender": {"type": ["string", "null"]},
+        "date": {"type": ["string", "null"]},
+        "amount": {"type": ["number", "null"]},
+    },
+    "required": ["label", "kind", "sender", "date", "amount"],
+}
+PROMPT_VERSION = 2
+MAX_CHARS = 1800   # the top of a document carries what matters; keeps it fast
 
 
 class LocalAIReader:
-    """Talks to a local, OpenAI-compatible AI server on this PC (Ollama,
-    Microsoft Foundry Local, LM Studio). Off unless one is running."""
+    """Asks an AI model running on this PC: Daftar's built-in one (llama.cpp),
+    or one the person already runs (Ollama, Microsoft Foundry Local).
+
+    Its answers are never taken on trust: verify() checks every detail
+    against the document text, and a label must be grounded in the text."""
 
     name = "Local AI"
     CANDIDATES = ["http://127.0.0.1:11434"]   # Ollama's default address
 
-    def __init__(self, base_url=None, model=None, timeout=45):
+    def __init__(self, base_url=None, model=None, timeout=120, cache=None):
         self.base_url, self.model, self.timeout = base_url, model, timeout
+        self.cache = cache
         self.available = False
+        self._schema_ok = True
         try:
             self._connect()
         except Exception:
             self.available = False
 
-    def _get(self, url, t=1.5):
+    def _get(self, url, t=2):
         with urllib.request.urlopen(url, timeout=t) as r:
             return json.loads(r.read().decode())
 
@@ -177,34 +234,187 @@ class LocalAIReader:
             if not models:
                 continue
             if self.model not in models:
-                # Prefer small, instruction-following models.
-                pref = [m for m in models if re.search(r"qwen|llama3|phi|gemma|mistral", m, re.I)]
+                pref = [m for m in models if re.search(r"qwen|llama|phi|gemma|mistral", m, re.I)]
                 self.model = (pref or models)[0]
             self.base_url, self.available = url, True
             return
 
-    def read(self, text: str) -> Vote:
-        types = ", ".join(t.key for t in DOC_TYPES)
+    def _ask(self, prompt):
         body = {
             "model": self.model,
-            "messages": [{"role": "user", "content": LLM_PROMPT.format(types=types, text=text[:3500])}],
+            "messages": [{"role": "user", "content": prompt}],
             "temperature": 0,
-            "response_format": {"type": "json_object"},
+            "max_tokens": 160,
         }
+        if self._schema_ok:
+            body["response_format"] = {"type": "json_schema",
+                                       "json_schema": {"name": "doc", "schema": AI_SCHEMA}}
+        else:
+            body["response_format"] = {"type": "json_object"}
         req = urllib.request.Request(
             f"{self.base_url}/v1/chat/completions", data=json.dumps(body).encode(),
             headers={"Content-Type": "application/json"})
         try:
             with urllib.request.urlopen(req, timeout=self.timeout) as r:
-                content = json.loads(r.read().decode())["choices"][0]["message"]["content"]
+                return json.loads(r.read().decode())["choices"][0]["message"]["content"]
+        except urllib.error.HTTPError as e:
+            if e.code == 400 and self._schema_ok:      # older server: no schema support
+                self._schema_ok = False
+                return self._ask(prompt)
+            raise
+
+    def read(self, text: str, filename: str = "") -> Vote:
+        snippet = _snippet(text)
+        key = None
+        if self.cache is not None:
+            key = f"{PROMPT_VERSION}|{self.model}|{filename}|{snippet}"
+            hit = self.cache.get(key)
+            if hit:
+                return self._vote(hit, text, cached=True)
+        kinds = "\n".join(f"- {k}: {v}" for k, v in KIND_HELP.items())
+        prompt = AI_PROMPT.format(kinds=kinds, filename=filename or "unknown", text=snippet)
+        t0 = time.time()
+        try:
+            content = self._ask(prompt)
             m = re.search(r"\{.*\}", content, re.S)
             ans = json.loads(m.group(0)) if m else {}
         except Exception as e:
             return Vote(self.name, "error", 0.0, [f"local AI failed: {type(e).__name__}"])
-        kind = str(ans.get("type", OTHER)).strip().lower()
-        if kind not in BY_KEY:
+        ans["_seconds"] = round(time.time() - t0, 1)
+        if self.cache is not None:
+            self.cache.put(key, ans)
+        return self._vote(ans, text)
+
+    def _vote(self, ans, text, cached=False):
+        kind = str(ans.get("kind") or OTHER).strip().lower()
+        if kind not in KIND_HELP:
             kind = OTHER
-        return Vote(self.name, kind, 0.8, [f"model {self.model}"], ans)
+        checked = verify(ans, text, kind)
+        ev = [f"label “{checked['label']}”" if checked.get("label") else "no usable label"]
+        if checked["rejected"]:
+            ev.append("rejected: " + ", ".join(checked["rejected"]))
+        if cached:
+            ev.append("remembered from an earlier scan")
+        elif ans.get("_seconds") is not None:
+            ev.append(f"{ans['_seconds']}s")
+        return Vote(self.name, kind, 0.8, ev, checked)
+
+
+def _snippet(text):
+    text = re.sub(r"[ \t]+", " ", text)
+    text = re.sub(r"\n\s*\n+", "\n", text).strip()
+    return text[:MAX_CHARS]
+
+
+# ------------------------------------------------- checking the AI's answers
+
+_GENERIC = {"document", "documents", "letter", "form", "file", "copy", "page", "details",
+            "record", "records", "information", "official", "general", "other", "notice",
+            "confirmation", "summary", "statement", "report", "card"}
+
+
+def _norm(s):
+    return re.sub(r"[^a-z0-9ऀ-ॿ]+", " ", str(s).lower()).strip()
+
+
+def verify(ans, text, kind):
+    """Keep only what the document itself confirms.
+
+    - sender: its words must appear in the text
+    - date: must be a date the text actually contains
+    - amount: the number must appear in the text
+    - label: at least one meaningful word must appear in the text, or the
+      rules must have found a keyword for the chosen kind ("grounded")
+    """
+    from . import fields as F
+    from .doctypes import BY_KEY as _BY
+
+    low = _norm(text)
+    out = {"label": None, "sender": None, "date": None, "amount": None,
+           "grounded": False, "rejected": [], "raw": {k: ans.get(k) for k in
+                                                     ("label", "kind", "sender", "date", "amount")}}
+
+    label = re.sub(r"[^A-Za-z0-9 &'\-]", " ", str(ans.get("label") or "")).strip()
+    label = re.sub(r"\s+", " ", label)
+    words = [w for w in label.split() if len(w) >= 3]
+    kind_hits = 0
+    if kind in _BY:
+        kind_hits = sum(1 for kw in _BY[kind].keywords
+                        if _norm(kw) and re.search(rf"(?<![a-z0-9]){re.escape(_norm(kw))}(?![a-z0-9])", low))
+    out["kind_hits"] = kind_hits
+    if 1 <= len(words) <= 6 and len(label) <= 40:
+        meaningful = [w for w in words if w.lower() not in _GENERIC]
+        in_text = any(w.lower()[:5] in low for w in meaningful)
+        # A prescription often says only "Rx": accept the label when the
+        # document clearly is that kind, even if the label's words are absent.
+        if in_text or kind_hits >= 2:
+            out["label"] = _title(label)
+            out["grounded"] = True
+        else:
+            out["rejected"].append("label not found in text")
+    if kind_hits >= 2:
+        out["grounded"] = True
+
+    sender = ans.get("sender")
+    if sender and isinstance(sender, str):
+        sw = [w for w in _norm(sender).split() if len(w) >= 2]
+        found = [w for w in sw if re.search(rf"(?<![a-z0-9]){re.escape(w)}(?![a-z0-9])", low)]
+        if sw and len(found) / len(sw) >= 0.7:
+            out["sender"] = _clean_sender(sender)
+        else:
+            out["rejected"].append("sender not in text")
+
+    d = ans.get("date")
+    if d and isinstance(d, str):
+        m = re.match(r"(\d{4})-(\d{2})-(\d{2})", d.strip())
+        if m:
+            want = (int(m.group(1)), int(m.group(2)), int(m.group(3)))
+            present = set()
+            for line in text.splitlines():
+                for dt in F._dates_in(line):
+                    present.add((dt.year, dt.month, dt.day))
+            if want in present:
+                from datetime import date as _date
+                out["date"] = _date(*want)
+            else:
+                out["rejected"].append("date not in text")
+
+    a = ans.get("amount")
+    if isinstance(a, (int, float)) and a > 0:
+        digits = f"{a:.2f}".rstrip("0").rstrip(".")
+        num_rx = re.compile(rf"(?<!\d)(?<!\d\.){re.escape(digits)}(?:\.0+)?(?![\d])")
+        ok = False
+        for line in text.splitlines():
+            flat = re.sub(r"(?<=\d),(?=\d)", "", line)
+            # The number must sit on a line that talks about money, so
+            # "500 mg" on a prescription never counts as an amount.
+            if num_rx.search(flat) and _MONEY.search(line):
+                ok = True
+                break
+        if ok:
+            out["amount"] = float(a)
+        else:
+            out["rejected"].append("amount not in text")
+    return out
+
+
+_MONEY = re.compile(r"₹|\brs\.?|\binr\b|rupee|\$|€|£|amount|total|paid|payable|fee|price|"
+                    r"premium|emi|stipend|salary|fare|balance|due|value|cost", re.I)
+
+
+def _title(label):
+    from .details import title
+    return title(label)
+
+
+def _clean_sender(s):
+    s = re.sub(r"\b(pvt\.?\s*ltd\.?|private limited|limited|ltd\.?|llp|inc\.?)\b", "", s, flags=re.I)
+    s = re.sub(r"[^\w&' .\-]", " ", s)
+    s = re.sub(r"\s+", " ", s).strip(" .-,")
+    if s.isupper() and len(s) > 5:
+        from .details import title
+        s = title(s)
+    return s[:40] or None
 
 
 # ---------------------------------------------------------- the decision
@@ -218,39 +428,52 @@ class Decision:
 
 
 def decide(votes) -> Decision:
-    """File automatically only when the readers agree.
+    """File automatically only when the evidence agrees.
 
-    - Rules and word statistics must name the same type, each confidently.
-    - If the local AI is running, it must agree too (it can veto, never
-      overrule alone).
+    1. Rules and word statistics confidently name the same type: file it.
+       If the AI ran and disagrees, it vetoes (goes to Not sure).
+    2. They disagree and the AI sides with one of them: file it, if the
+       AI's answer is grounded in the text.
+    3. They don't recognise it (or are unsure): the AI may decide alone,
+       but only if its answer is grounded in the text.
+    4. Anything else: Not sure.
     """
     real = [v for v in votes if v.doc_type != "error"]
     rule = next(v for v in real if v.reader == RuleReader.name)
     stats = next(v for v in real if v.reader == StatsReader.name)
     ai = next((v for v in real if v.reader == LocalAIReader.name), None)
+    grounded = bool(ai and ai.extra.get("grounded"))
+    ai_label = ai.extra.get("label") if ai else None
 
-    if rule.doc_type == stats.doc_type:
+    if rule.doc_type == stats.doc_type and rule.doc_type != OTHER \
+            and rule.confidence >= 0.6 and stats.confidence >= 0.35:
         kind = rule.doc_type
-        if kind == OTHER:
-            # No keyword of any type matched: a plain document, safe to file.
-            if rule.confidence >= 0.6:
-                return Decision(OTHER, True, "no reader found a known document type", votes)
-            return Decision(OTHER, False, "readers were unsure what this is", votes)
-        if rule.confidence < 0.6 or stats.confidence < 0.35:
-            return Decision(kind, False, "readers agree, but not confidently", votes)
         if ai and ai.doc_type != kind:
-            return Decision(kind, False,
-                            f"local AI thinks it is {_label(ai.doc_type)}", votes)
+            return Decision(kind, False, f"the AI thinks it is {_label(ai.doc_type)}", votes)
         who = "all three readers" if ai else "both readers"
         return Decision(kind, True, f"{who} agree: {_label(kind)}", votes)
 
-    # Disagreement. The AI can break a tie only when it sides with one
-    # reader and that reader was confident; otherwise, ask the person.
-    if ai and ai.doc_type in (rule.doc_type, stats.doc_type) and ai.doc_type != OTHER:
+    if ai and grounded and ai.doc_type != OTHER and ai.doc_type in (rule.doc_type, stats.doc_type):
         sider = rule if ai.doc_type == rule.doc_type else stats
-        if sider.confidence >= 0.75:
-            return Decision(ai.doc_type, True,
-                            f"local AI and {sider.reader.lower()} agree: {_label(ai.doc_type)}", votes)
+        return Decision(ai.doc_type, True,
+                        f"the AI and {sider.reader.lower()} agree: {ai_label or _label(ai.doc_type)}", votes)
+
+    classic_unsure = rule.doc_type == OTHER or rule.confidence < 0.6 or \
+        rule.doc_type != stats.doc_type or stats.confidence < 0.35
+    rival_strong = rule.doc_type not in (OTHER, getattr(ai, "doc_type", None)) and rule.confidence >= 0.75
+    if ai and grounded and classic_unsure and not rival_strong:
+        if ai.doc_type == OTHER:
+            return Decision(OTHER, True, f"the AI read it as {ai_label or 'a general document'}", votes)
+        return Decision(ai.doc_type, True,
+                        f"the AI recognised it as {ai_label or _label(ai.doc_type)}, "
+                        "and the document confirms it", votes)
+
+    if rule.doc_type == stats.doc_type == OTHER:
+        if rule.confidence >= 0.6 and not (ai and ai.doc_type != OTHER):
+            return Decision(OTHER, True, "no reader found a known document type", votes)
+        return Decision(OTHER, False, "readers were unsure what this is", votes)
+    if rule.doc_type == stats.doc_type:
+        return Decision(rule.doc_type, False, "readers agree, but not confidently", votes)
     guess = rule if rule.confidence >= stats.confidence else stats
     return Decision(guess.doc_type, False,
                     f"readers disagree ({_label(rule.doc_type)} vs {_label(stats.doc_type)})", votes)

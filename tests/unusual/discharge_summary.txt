@@ -1,0 +1,7 @@
+Max Super Speciality Hospital, Saket
+DISCHARGE SUMMARY
+Patient Name: Mr. Vikas Rao     UHID: MAX12XX45
+Date of Admission: 02/03/2026   Date of Discharge: 05/03/2026
+Diagnosis: Acute appendicitis
+Procedure: Laparoscopic appendectomy
+Condition at discharge: Stable. Follow up in OPD after 7 days.

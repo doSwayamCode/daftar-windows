@@ -8,7 +8,10 @@ DEFAULTS = {
     "date_position": "start",     # "start": 2026-03-14 Airtel Bill.pdf, "end": Airtel Bill 2026-03-14.pdf
     "currency_style": "symbol",   # "symbol": ₹599, "rs": Rs 599
     "rename": "all",              # "all", "unclear" (only names like IMG_2031), or "none"
-    "local_ai": True,             # use a local AI if one is running on this PC
+    "builtin_ai": True,           # use Daftar's own AI once its model is downloaded
+    "ai_model": "qwen2.5-1.5b",   # which built-in model (see brain.MODELS)
+    "ai_mode": "smart",           # "smart": AI only where it adds something; "every": every document
+    "local_ai": True,             # else use a local AI if one is running on this PC
     "local_ai_url": None,         # e.g. "http://127.0.0.1:5273" for Foundry Local
     "local_ai_model": None,
     "auto_sort": False,

@@ -237,11 +237,17 @@ KNOWN_SENDERS = [
     "Netflix", "Spotify", "YouTube", "Disney+ Hotstar", "JioCinema",
     "Amazon Prime", "Apple", "Google", "Microsoft", "Adobe", "Canva",
     "Zerodha", "Groww", "Upstox", "Income Tax Department", "UIDAI",
+    "Samsung", "LG", "Sony", "Whirlpool", "Voltas", "Philips", "Bosch", "Godrej",
+    "Havells", "HP", "Dell", "Lenovo", "Asus", "Acer", "Xiaomi", "OnePlus",
+    "Realme", "Vivo", "Oppo", "boAt", "Titan", "Vijay Sales", "BookMyShow",
+    "Paytm Insider", "District", "cult.fit", "Apollo", "Practo", "1mg", "PharmEasy",
+    "Dr Lal PathLabs", "Metropolis", "Thyrocare", "VFS Global", "BLS International",
 ]
 _SENDER_RX = [(s, re.compile(rf"(?<![A-Za-z]){re.escape(s)}(?![A-Za-z])", re.I))
               for s in sorted(KNOWN_SENDERS, key=len, reverse=True)]
 # Too short or too generic to trust unless they appear near the top.
-_WEAK = {"Vi", "SBI", "Ola", "LIC", "Apple", "Google", "Microsoft", "Amazon"}
+_WEAK = {"Vi", "SBI", "Ola", "LIC", "Apple", "Google", "Microsoft", "Amazon", "LG", "HP",
+         "District", "Apollo", "Titan", "Vivo"}
 
 LABEL_RE = re.compile(
     r"^(?:from|sold by|billed by|issued by|seller|merchant|vendor|company|"
@@ -254,10 +260,13 @@ COMPANY_RE = re.compile(
 def find_sender(text: str):
     lines = [ln.strip() for ln in text.splitlines() if ln.strip()]
     top = "\n".join(lines[:12])
-    for name, rx in _SENDER_RX:
-        m = rx.search(top)
-        if m:
-            return Found(name, _line_of(lines, m.group(0)))
+    # The brand nearest the top of the page is the issuer; a dealer or
+    # payment app mentioned lower down is not. Longest name wins a tie.
+    hits = [(m.start(), -len(name), name, m.group(0))
+            for name, rx in _SENDER_RX for m in [rx.search(top)] if m]
+    if hits:
+        _, _, name, matched = min(hits)
+        return Found(name, _line_of(lines, matched))
     for line in lines[:40]:
         m = LABEL_RE.match(line)
         if m:
